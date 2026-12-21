@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Short Block</string>
+    <string name="service_label">Short Block — блокировка рилсов и шортсов</string>
+    <string name="service_description">Закрывает Reels в Instagram и Shorts в YouTube. Stories и обычные видео работают. Служба читает только экраны Instagram и YouTube и никуда не отправляет данные.</string>
+</resources>
