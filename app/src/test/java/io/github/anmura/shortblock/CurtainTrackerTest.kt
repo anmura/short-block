@@ -60,9 +60,10 @@ class CurtainTrackerTest {
 
     @Test
     fun `lead is limited`() {
-        tracker.update(listOf(video), mapOf("mono" to 2000), now = 1000)
-        tracker.update(listOf(video), mapOf("mono" to 0), now = 1100)
+        val moved = video.shiftedVertically(-900)
+        tracker.update(listOf(video), mapOf("mono" to 1900), now = 1000)
+        tracker.update(listOf(moved), mapOf("mono" to 1000), now = 1100)
 
-        assertEquals(video.top - 300, tracker.boxesAt(now = 1100, maxLead = 300).single().top)
+        assertEquals(moved.top - 300, tracker.boxesAt(now = 1100, maxLead = 300).single().top)
     }
 }
