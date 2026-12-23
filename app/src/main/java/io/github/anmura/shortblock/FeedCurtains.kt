@@ -23,10 +23,11 @@ class FeedCurtains(private val service: AccessibilityService) {
     private var view: CurtainView? = null
 
     /** Uses [SystemClock.uptimeMillis] as [now]. */
-    fun update(covered: List<Box>, anchorTops: Map<String, Int>, feedArea: Box?, now: Long) {
+    fun update(covered: List<Box>, anchorTops: Map<String, Int>, feedArea: Box?, dimmed: Boolean, now: Long) {
         tracker.update(covered, anchorTops, now)
         val curtainView = view ?: if (covered.isEmpty()) return else addWindow()
         curtainView.feedArea = feedArea
+        curtainView.dimmed = dimmed
         curtainView.invalidate()
     }
 
@@ -60,8 +61,11 @@ class FeedCurtains(private val service: AccessibilityService) {
         /** Curtains are clipped to the feed so they never cover the tab bar. */
         var feedArea: Box? = null
 
-        private val paper = Paint().apply { color = Color.parseColor("#DED8CC") }
-        private val icon = requireNotNull(context.getDrawable(R.drawable.ic_blocked))
+        /** Darkened together with the feed while Instagram dims it behind a sheet. */
+        var dimmed = false
+
+        private val paper = Paint()
+        private val icon = requireNotNull(context.getDrawable(R.drawable.ic_blocked)).mutate()
         private val iconSize = (ICON_DP * resources.displayMetrics.density).toInt()
         private val location = IntArray(2)
         private val nextFrame = Choreographer.FrameCallback { invalidate() }
@@ -70,6 +74,8 @@ class FeedCurtains(private val service: AccessibilityService) {
             val now = SystemClock.uptimeMillis()
             getLocationOnScreen(location)
             val (offsetX, offsetY) = location
+            paper.color = if (dimmed) DIMMED_CURTAIN else CURTAIN
+            icon.alpha = if (dimmed) DIMMED_ICON_ALPHA else 255
             for (box in tracker.boxesAt(now, maxLead = height * MAX_LEAD_PERCENT / 100)) {
                 val visible = feedArea?.let(box::intersect) ?: box
                 if (visible.isEmpty) continue
@@ -95,6 +101,9 @@ class FeedCurtains(private val service: AccessibilityService) {
         }
 
         private companion object {
+            val CURTAIN = Color.parseColor("#DED8CC")
+            val DIMMED_CURTAIN = Color.parseColor("#6F6C66")
+            const val DIMMED_ICON_ALPHA = 110
             const val ICON_DP = 88
             const val MAX_LEAD_PERCENT = 60
         }

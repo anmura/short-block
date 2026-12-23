@@ -30,6 +30,7 @@ class BlockerService : AccessibilityService() {
     private var feedDecisions: List<FeedVideoDecision> = emptyList()
     private var feedHeaders: List<FeedPostHeader> = emptyList()
     private var feedArea: Box? = null
+    private var feedDimmed = false
 
     private var polling = false
     private var lastPollAt = 0L
@@ -203,7 +204,7 @@ class BlockerService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         if (!FeedReader.isFeed(root)) {
             // Curtains fade out on their own, so a feed that flickers out of one read does not blink.
-            curtains.update(emptyList(), emptyMap(), feedArea = null, now)
+            curtains.update(emptyList(), emptyMap(), feedArea = null, dimmed = false, now = now)
             return sound.release(SoundGuard.Reason.FEED_CURTAIN)
         }
 
@@ -212,6 +213,7 @@ class BlockerService : AccessibilityService() {
         feedDecisions = curtainRules.decide(FeedReader.videos(root), headers, FeedReader.buttonRows(root))
         feedHeaders = headers
         feedArea = area
+        feedDimmed = FeedReader.isDimmed(root)
         val anchorTops = headers
             .filter { it.author != null && it.box.top > area.top && it.box.bottom < area.bottom }
             .associate { requireNotNull(it.author) to it.box.top }
@@ -220,7 +222,7 @@ class BlockerService : AccessibilityService() {
 
     private fun showCurtains(anchorTops: Map<String, Int>, now: Long) {
         val covered = feedDecisions.filter { it.covered }.map { it.cover }.filterNot { it.isEmpty }
-        curtains.update(covered, anchorTops, feedArea, now)
+        curtains.update(covered, anchorTops, feedArea, feedDimmed, now)
         if (covered.isEmpty()) {
             sound.release(SoundGuard.Reason.FEED_CURTAIN)
         } else {

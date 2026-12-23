@@ -29,12 +29,21 @@ object FeedReader {
         }
     }
 
-    /** The screen above Instagram's bottom tab bar. */
+    /**
+     * The screen above Instagram's bottom tab bar and above a bottom sheet such as
+     * Share or Comments. Sheets live in Instagram's own window, under our curtains,
+     * so curtains stop where a sheet begins.
+     */
     fun feedArea(root: AccessibilityNodeInfo): Box {
         val screen = boxOf(root)
-        val tabBarTop = visibleNodes(root, "tab_bar").minOfOrNull { boxOf(it).top } ?: return screen
-        return screen.copy(bottom = minOf(screen.bottom, tabBarTop))
+        val bottoms = (visibleNodes(root, "tab_bar") + visibleNodes(root, "bottom_sheet_container"))
+            .map { boxOf(it).top }
+            .filter { it > screen.top }
+        return screen.copy(bottom = (bottoms + screen.bottom).min())
     }
+
+    /** Instagram dims the feed behind a bottom sheet or dialog. */
+    fun isDimmed(root: AccessibilityNodeInfo): Boolean = visibleNodes(root, "background_dimmer").isNotEmpty()
 
     fun videos(root: AccessibilityNodeInfo): List<FeedVideo> =
         visibleNodes(root, "video_container").map { FeedVideo(boxOf(it), mediaDescriptionNear(it)) }
