@@ -38,6 +38,9 @@ object FeedReader {
     fun videos(root: AccessibilityNodeInfo): List<FeedVideo> =
         visibleNodes(root, "video_container").map { FeedVideo(boxOf(it), mediaDescriptionNear(it)) }
 
+    /** Only the positions of videos: one cheap query, made on every frame while the feed moves. */
+    fun videoBoxes(root: AccessibilityNodeInfo): List<Box> = visibleNodes(root, "video_container").map(::boxOf)
+
     fun buttonRows(root: AccessibilityNodeInfo): List<Box> = visibleNodes(root, "row_feed_view_group_buttons").map(::boxOf)
 
     /** The video or one of its parents describes the media, e.g. "suggested reel by Name, 21 313 likes". */

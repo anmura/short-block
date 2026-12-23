@@ -1,5 +1,7 @@
 package io.github.anmura.shortblock
 
+import kotlin.math.abs
+
 /** A rectangle in screen pixels. */
 data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val width: Int get() = right - left
@@ -92,6 +94,24 @@ class FeedCurtainRules(private val tolerancePx: Int) {
             // Unknown post: better to hide a friend's video for a moment than to show a stranger's.
             null -> FeedVideoDecision(video, null, covered = true, reason = "шапка не видна")
         }
+
+    /**
+     * Moves the last decisions to the same videos at their new positions, without
+     * reading headers again. Returns null when a video on screen is new and needs [decide].
+     */
+    fun follow(boxes: List<Box>, previous: List<FeedVideoDecision>, maxShiftPx: Int): List<FeedVideoDecision>? {
+        val remaining = previous.toMutableList()
+        return outermost(boxes.map { FeedVideo(it) }).map { current ->
+            val match = remaining.minByOrNull { shiftBetween(it.video.box, current.box) }
+                ?.takeIf { shiftBetween(it.video.box, current.box) <= maxShiftPx }
+                ?: return null
+            remaining.remove(match)
+            match.copy(video = match.video.copy(box = current.box))
+        }
+    }
+
+    /** Boxes are clipped at the screen edges, so compare whichever edge moved less. */
+    private fun shiftBetween(a: Box, b: Box): Int = minOf(abs(a.top - b.top), abs(a.bottom - b.bottom))
 
     /** One post holds several nested video containers; keep the outer one. */
     private fun outermost(videos: List<FeedVideo>): List<FeedVideo> {

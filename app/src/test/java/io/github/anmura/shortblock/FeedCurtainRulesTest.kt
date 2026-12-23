@@ -93,4 +93,26 @@ class FeedCurtainRulesTest {
     fun `video without a header or known post is covered`() {
         assertEquals(true, rules.decide(listOf(video(0)), emptyList()).single().covered)
     }
+
+    @Test
+    fun `decisions follow their videos while the feed scrolls`() {
+        val decided = rules.decide(
+            listOf(video(450), video(2100)),
+            listOf(header(300, "mono.tallinn", offersFollow = false), header(1950, "goodlystore.ua", offersFollow = true)),
+            buttonRows = listOf(buttons(1750)),
+        )
+
+        val moved = rules.follow(listOf(Box(0, 2000, 1080, 3300), Box(0, 350, 1080, 1650)), decided, maxShiftPx = 400)
+
+        assertEquals(listOf(true, false), moved?.map { it.covered })
+        assertEquals(listOf(2000, 350), moved?.map { it.video.box.top })
+    }
+
+    @Test
+    fun `a new video on screen needs a fresh decision`() {
+        val decided = rules.decide(listOf(video(450)), listOf(header(300, "mono.tallinn", offersFollow = false)))
+
+        assertEquals(null, rules.follow(listOf(video(450).box, video(2100).box), decided, maxShiftPx = 400))
+        assertEquals(null, rules.follow(listOf(video(1500).box), decided, maxShiftPx = 400))
+    }
 }

@@ -3,17 +3,15 @@ package io.github.anmura.shortblock
 import kotlin.math.abs
 
 /**
- * Keeps curtains over feed videos between accessibility updates, which Android
- * sends only about ten times a second while the feed scrolls.
- *
- * A curtain is stretched ahead in the scroll direction by how far the feed can
- * move before the next update, so the video does not peek out. A curtain whose
- * video drops out of one update is kept for a moment instead of blinking.
+ * Keeps curtains over feed videos between position reads. While the feed moves,
+ * the service reads positions on every frame; a curtain is stretched ahead in the
+ * scroll direction by how far the feed moves while a read is on its way, and a
+ * curtain whose video drops out of one read is kept for a moment instead of blinking.
  */
 class CurtainTracker(
     private val keepMs: Long = 350,
-    private val latencyMs: Long = 150,
-    private val staleMs: Long = 300,
+    private val latencyMs: Long = 50,
+    private val staleMs: Long = 200,
 ) {
     private class Tracked(val box: Box, val seenAt: Long)
 

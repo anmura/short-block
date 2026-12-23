@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.accessibility.AccessibilityEvent
 
 /**
@@ -28,6 +29,12 @@ class BlockerService : AccessibilityService() {
     private var lastBlockAt = 0L
     private var feedDecisions: List<FeedVideoDecision> = emptyList()
     private var feedHeaders: List<FeedPostHeader> = emptyList()
+    private var feedArea: Box? = null
+
+    private var polling = false
+    private var lastPollAt = 0L
+    private var lastFeedMotionAt = 0L
+    private val pollFrame = Choreographer.FrameCallback { pollFeed() }
 
     private val inspection = Runnable {
         inspectionScheduled = false
@@ -56,7 +63,10 @@ class BlockerService : AccessibilityService() {
         val eventPackage = event.packageName?.toString() ?: return
         // Our own windows; any other app may mean the user left Instagram.
         if (eventPackage == packageName) return
-        if (eventPackage == INSTAGRAM_PACKAGE) scheduleCurtainUpdate()
+        if (eventPackage == INSTAGRAM_PACKAGE) {
+            scheduleCurtainUpdate()
+            if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) startPolling()
+        }
         if (isSwipeToNextDirectReel(event)) {
             blockFullscreenVideo(SystemClock.elapsedRealtime())
             return
@@ -73,6 +83,7 @@ class BlockerService : AccessibilityService() {
             sound.releaseAll()
         }
         handler.removeCallbacksAndMessages(null)
+        Choreographer.getInstance().removeFrameCallback(pollFrame)
         super.onDestroy()
     }
 
@@ -92,6 +103,54 @@ class BlockerService : AccessibilityService() {
         if (curtainUpdateScheduled) return
         curtainUpdateScheduled = true
         handler.post(curtainUpdate)
+    }
+
+    /**
+     * Android reports scrolling only about ten times a second. While the feed moves,
+     * ask Instagram where the videos are on every frame instead, so curtains keep up.
+     */
+    private fun startPolling() {
+        lastFeedMotionAt = SystemClock.uptimeMillis()
+        if (polling) return
+        polling = true
+        Choreographer.getInstance().postFrameCallback(pollFrame)
+    }
+
+    private fun pollFeed() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFeedMotionAt > POLL_IDLE_MS) {
+            polling = false
+            return
+        }
+        // Displays may run at 120 Hz; 60 queries a second are enough and spare Instagram.
+        if (now - lastPollAt >= MIN_POLL_INTERVAL_MS) {
+            lastPollAt = now
+            if (!followFeed(now)) {
+                polling = false
+                return
+            }
+        }
+        Choreographer.getInstance().postFrameCallback(pollFrame)
+    }
+
+    /** Moves curtains to where the videos are now; false when there is no feed to follow. */
+    private fun followFeed(now: Long): Boolean {
+        if (!prefs.blockInstagramFeedReels || overlay.isShowing) return false
+        val root = rootInActiveWindow ?: return true
+        if (root.packageName?.toString() != INSTAGRAM_PACKAGE) return false
+
+        val boxes = FeedReader.videoBoxes(root)
+        val moved = curtainRules.follow(boxes, feedDecisions, maxShiftPx = resources.displayMetrics.heightPixels / 3)
+        if (moved == null) {
+            // A video came into view: decide about it with its header.
+            updateCurtains()
+            lastFeedMotionAt = now
+            return true
+        }
+        if (moved.map { it.video.box } != feedDecisions.map { it.video.box }) lastFeedMotionAt = now
+        feedDecisions = moved
+        showCurtains(emptyMap(), now)
+        return true
     }
 
     private fun isSwipeToNextDirectReel(event: AccessibilityEvent): Boolean {
@@ -151,11 +210,16 @@ class BlockerService : AccessibilityService() {
         val headers = FeedReader.headers(root)
         feedDecisions = curtainRules.decide(FeedReader.videos(root), headers, FeedReader.buttonRows(root))
         feedHeaders = headers
-        val covered = feedDecisions.filter { it.covered }.map { it.video.box }
+        feedArea = area
         val anchorTops = headers
             .filter { it.author != null && it.box.top > area.top && it.box.bottom < area.bottom }
             .associate { requireNotNull(it.author) to it.box.top }
-        curtains.update(covered, anchorTops, area, now)
+        showCurtains(anchorTops, now)
+    }
+
+    private fun showCurtains(anchorTops: Map<String, Int>, now: Long) {
+        val covered = feedDecisions.filter { it.covered }.map { it.video.box }
+        curtains.update(covered, anchorTops, feedArea, now)
         if (covered.isEmpty()) {
             sound.release(SoundGuard.Reason.FEED_CURTAIN)
         } else {
@@ -185,5 +249,7 @@ class BlockerService : AccessibilityService() {
         const val MIN_INSPECTION_INTERVAL_MS = 120L
         const val BLOCK_COOLDOWN_MS = 1200L
         const val HEADER_TOLERANCE_DP = 24
+        const val MIN_POLL_INTERVAL_MS = 14L
+        const val POLL_IDLE_MS = 300L
     }
 }
