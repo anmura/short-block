@@ -158,4 +158,36 @@ class FeedCurtainRulesTest {
 
         assertEquals(Box(0, 1335, 1080, 2728), moved?.single()?.cover)
     }
+
+    @Test
+    fun `post liked by a friend is covered without a follow button`() {
+        val headers = FeedCurtainRules.markFriendActivity(
+            listOf(header(300, "natali", offersFollow = false)),
+            labels = listOf(Box(40, 220, 900, 290)),
+        )
+
+        val decision = rules.decide(listOf(video(450)), headers).single()
+
+        assertEquals(true, decision.covered)
+    }
+
+    @Test
+    fun `friend activity line marks only its own post`() {
+        val headers = FeedCurtainRules.markFriendActivity(
+            listOf(header(300, "mono.tallinn", offersFollow = false), header(2000, "natali", offersFollow = false)),
+            labels = listOf(Box(40, 1900, 900, 1970)),
+        )
+
+        assertEquals(listOf(false, true), headers.map { it.likedByFriend })
+    }
+
+    @Test
+    fun `friend activity line below the header belongs to that post`() {
+        val headers = FeedCurtainRules.markFriendActivity(
+            listOf(header(300, "natali", offersFollow = false)),
+            labels = listOf(Box(40, 1700, 900, 1770)),
+        )
+
+        assertEquals(true, headers.single().likedByFriend)
+    }
 }

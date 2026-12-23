@@ -29,6 +29,7 @@ class BlockerService : AccessibilityService() {
     private var lastBlockAt = 0L
     private var feedDecisions: List<FeedVideoDecision> = emptyList()
     private var feedHeaders: List<FeedPostHeader> = emptyList()
+    private var feedLabels: List<Box> = emptyList()
     private var feedArea: Box? = null
     private var feedDimmed = false
 
@@ -212,6 +213,7 @@ class BlockerService : AccessibilityService() {
         val headers = FeedReader.headers(root)
         feedDecisions = curtainRules.decide(FeedReader.videos(root), headers, FeedReader.buttonRows(root))
         feedHeaders = headers
+        if (prefs.diagnosticsEnabled) feedLabels = FeedReader.friendActivityLabels(root)
         feedArea = area
         feedDimmed = FeedReader.isDimmed(root)
         val anchorTops = headers
@@ -239,9 +241,11 @@ class BlockerService : AccessibilityService() {
             "  видео y=${box.top}..${box.bottom}, медиа y=${cover.top}..${cover.bottom}: $name → $action (${decision.reason})"
         }
         val headers = feedHeaders.map { header ->
-            "  шапка y=${header.box.top}..${header.box.bottom}: ${header.author ?: "?"}, Follow: ${header.offersFollow}"
+            "  шапка y=${header.box.top}..${header.box.bottom}: ${header.author ?: "?"}, " +
+                "Follow: ${header.offersFollow}, лайк друга: ${header.likedByFriend}"
         }
-        return videos + headers
+        val labels = feedLabels.map { "  «лайкнул/прокомментировал» y=${it.top}..${it.bottom}" }
+        return videos + headers + labels
     }
 
     private fun hideCurtains() {

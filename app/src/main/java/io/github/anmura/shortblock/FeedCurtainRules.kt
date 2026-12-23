@@ -40,8 +40,19 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
             .takeUnless { it.isEmpty }
 }
 
-/** The header of a feed post: its author and whether Instagram offers to follow them. */
-data class FeedPostHeader(val box: Box, val author: String?, val offersFollow: Boolean)
+/**
+ * The header of a feed post.
+ *
+ * @param offersFollow Instagram shows a Follow button: the user does not follow the author.
+ * @param likedByFriend a line like "kskelv liked this reel" sits above the post: Instagram
+ *   shows it for posts of accounts the user does not follow, without a Follow button.
+ */
+data class FeedPostHeader(
+    val box: Box,
+    val author: String?,
+    val offersFollow: Boolean,
+    val likedByFriend: Boolean = false,
+)
 
 /**
  * A video inside the feed.
@@ -132,6 +143,8 @@ class FeedCurtainRules(private val tolerancePx: Int) {
     private fun decideByHeader(video: FeedVideo, header: FeedPostHeader): FeedVideoDecision =
         if (header.offersFollow) {
             FeedVideoDecision(video, header.author, covered = true, reason = "в шапке кнопка Follow")
+        } else if (header.likedByFriend) {
+            FeedVideoDecision(video, header.author, covered = true, reason = "показан из-за лайка друга")
         } else {
             FeedVideoDecision(video, header.author, covered = false, reason = "подписка")
         }
@@ -186,4 +199,24 @@ class FeedCurtainRules(private val tolerancePx: Int) {
         }
         return header.takeUnless { closedByButtons }
     }
+
+    companion object {
+        /**
+         * Marks headers of posts that Instagram shows because a friend liked or commented
+         * on them. The line sits right above the header of its post; a line further down
+         * belongs to the post whose header is above it.
+         */
+        fun markFriendActivity(headers: List<FeedPostHeader>, labels: List<Box>): List<FeedPostHeader> {
+            val marked = mutableSetOf<FeedPostHeader>()
+            for (label in labels) {
+                val below = headers
+                    .filter { it.box.top >= label.top && it.box.top - label.bottom <= it.box.height }
+                    .minByOrNull { it.box.top }
+                val owner = below ?: headers.filter { it.box.top < label.top }.maxByOrNull { it.box.top }
+                owner?.let(marked::add)
+            }
+            return headers.map { if (it in marked) it.copy(likedByFriend = true) else it }
+        }
+    }
 }
+

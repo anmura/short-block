@@ -9,7 +9,13 @@ object FeedReader {
     private const val ID_PREFIX = "$INSTAGRAM_PACKAGE:id/"
     private const val MAX_DESCRIPTION_ANCESTORS = 4
     private const val MAX_DESCRIPTION_DESCENDANTS = 40
-    private val mediaDescription = Regex("""\b(reel|video|clip) by """, RegexOption.IGNORE_CASE)
+    private val mediaDescription = Regex("""\b(reel|video|clip|photo)( \d+ of \d+)? by """, RegexOption.IGNORE_CASE)
+
+    // A single video post and a video inside a carousel.
+    private val videoIds = listOf("video_container", "carousel_video_media_group")
+
+    // "kskelv liked this reel": Instagram's reason to show a post from an account the user does not follow.
+    private val friendActivityPhrases = listOf("liked this", "commented on this")
 
     // Ids seen in diagnostics reports from Instagram (December 2026).
     private val feedMarkerIds = listOf("row_feed_profile_header", "row_feed_photo_profile_name", "row_feed_button_like")
@@ -19,7 +25,7 @@ object FeedReader {
     fun headers(root: AccessibilityNodeInfo): List<FeedPostHeader> {
         val followButtons = visibleNodes(root, "inline_follow_button").map(::boxOf)
         val names = visibleNodes(root, "row_feed_photo_profile_name").map { boxOf(it) to it.text?.toString()?.trim() }
-        return visibleNodes(root, "row_feed_profile_header").map { node ->
+        val headers = visibleNodes(root, "row_feed_profile_header").map { node ->
             val box = boxOf(node)
             FeedPostHeader(
                 box = box,
@@ -27,7 +33,15 @@ object FeedReader {
                 offersFollow = followButtons.any(box::containsCenterOf),
             )
         }
+        return FeedCurtainRules.markFriendActivity(headers, friendActivityLabels(root))
     }
+
+    /** Lines like "kskelv liked this reel" above posts; matched in text and descriptions. */
+    fun friendActivityLabels(root: AccessibilityNodeInfo): List<Box> = friendActivityPhrases
+        .flatMap { root.findAccessibilityNodeInfosByText(it) }
+        .filter { it.isVisibleToUser }
+        .map(::boxOf)
+        .distinct()
 
     /**
      * The screen above Instagram's bottom tab bar and above a bottom sheet such as
@@ -46,10 +60,10 @@ object FeedReader {
     fun isDimmed(root: AccessibilityNodeInfo): Boolean = visibleNodes(root, "background_dimmer").isNotEmpty()
 
     fun videos(root: AccessibilityNodeInfo): List<FeedVideo> =
-        visibleNodes(root, "video_container").map { FeedVideo(boxOf(it), mediaDescriptionNear(it)) }
+        videoIds.flatMap { visibleNodes(root, it) }.map { FeedVideo(boxOf(it), mediaDescriptionNear(it)) }
 
     /** Only the positions of videos: one cheap query, made on every frame while the feed moves. */
-    fun videoBoxes(root: AccessibilityNodeInfo): List<Box> = visibleNodes(root, "video_container").map(::boxOf)
+    fun videoBoxes(root: AccessibilityNodeInfo): List<Box> = videoIds.flatMap { visibleNodes(root, it) }.map(::boxOf)
 
     fun buttonRows(root: AccessibilityNodeInfo): List<Box> = visibleNodes(root, "row_feed_view_group_buttons").map(::boxOf)
 
