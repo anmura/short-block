@@ -27,6 +27,7 @@ class BlockerService : AccessibilityService() {
     private var curtainUpdateScheduled = false
     private var lastBlockAt = 0L
     private var feedDecisions: List<FeedVideoDecision> = emptyList()
+    private var feedHeaders: List<FeedPostHeader> = emptyList()
 
     private val inspection = Runnable {
         inspectionScheduled = false
@@ -43,7 +44,7 @@ class BlockerService : AccessibilityService() {
         prefs = Prefs(this)
         sound = SoundGuard(this)
         curtains = FeedCurtains(this)
-        curtainRules = FeedCurtainRules(maxHeaderGapPx = (MAX_HEADER_GAP_DP * resources.displayMetrics.density).toInt())
+        curtainRules = FeedCurtainRules(tolerancePx = (HEADER_TOLERANCE_DP * resources.displayMetrics.density).toInt())
         overlay = ShameOverlay(this) {
             sound.release(SoundGuard.Reason.SHAME_SCREEN)
             // Check again in case the video is still open, and bring the curtains back.
@@ -113,7 +114,7 @@ class BlockerService : AccessibilityService() {
         val verdict = ScreenDetector.verdict(screen, prefs.blockSettings())
         val isInstagram = windowPackage == INSTAGRAM_PACKAGE
         if (prefs.diagnosticsEnabled) {
-            prefs.saveDiagnostics(screen, verdict, if (isInstagram) feedDecisions else emptyList())
+            prefs.saveDiagnostics(screen, verdict, if (isInstagram) feedReport() else emptyList())
         }
         if (isInstagram && verdict != Verdict.FULLSCREEN_SHORT_VIDEO) directReels.onOtherScreen(screen)
         if (verdict != Verdict.FULLSCREEN_SHORT_VIDEO) return
@@ -148,7 +149,8 @@ class BlockerService : AccessibilityService() {
 
         val area = FeedReader.feedArea(root)
         val headers = FeedReader.headers(root)
-        feedDecisions = curtainRules.decide(FeedReader.videos(root), headers)
+        feedDecisions = curtainRules.decide(FeedReader.videos(root), headers, FeedReader.buttonRows(root))
+        feedHeaders = headers
         val covered = feedDecisions.filter { it.covered }.map { it.video.box }
         val anchorTops = headers
             .filter { it.author != null && it.box.top > area.top && it.box.bottom < area.bottom }
@@ -161,6 +163,18 @@ class BlockerService : AccessibilityService() {
         }
     }
 
+    private fun feedReport(): List<String> {
+        val videos = feedDecisions.map { decision ->
+            val action = if (decision.covered) "шторка" else "показано"
+            val name = decision.author ?: decision.video.key ?: "без описания"
+            "  видео y=${decision.video.box.top}..${decision.video.box.bottom}: $name → $action (${decision.reason})"
+        }
+        val headers = feedHeaders.map { header ->
+            "  шапка y=${header.box.top}..${header.box.bottom}: ${header.author ?: "?"}, Follow: ${header.offersFollow}"
+        }
+        return videos + headers
+    }
+
     private fun hideCurtains() {
         curtains.hide()
         sound.release(SoundGuard.Reason.FEED_CURTAIN)
@@ -170,6 +184,6 @@ class BlockerService : AccessibilityService() {
         val WATCHED_PACKAGES = setOf(INSTAGRAM_PACKAGE, YOUTUBE_PACKAGE)
         const val MIN_INSPECTION_INTERVAL_MS = 120L
         const val BLOCK_COOLDOWN_MS = 1200L
-        const val MAX_HEADER_GAP_DP = 48
+        const val HEADER_TOLERANCE_DP = 24
     }
 }

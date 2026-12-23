@@ -14,6 +14,9 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 
     fun overlapsHorizontally(other: Box): Boolean = left < other.right && other.left < right
 
+    fun contains(other: Box): Boolean =
+        other.left >= left && other.right <= right && other.top >= top && other.bottom <= bottom
+
     fun overlapsVertically(other: Box): Boolean = top < other.bottom && other.top < bottom
 
     fun shiftedVertically(dy: Int): Box = copy(top = top + dy, bottom = bottom + dy)
@@ -26,74 +29,87 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 /** The header of a feed post: its author and whether Instagram offers to follow them. */
 data class FeedPostHeader(val box: Box, val author: String?, val offersFollow: Boolean)
 
-/** A video inside the feed, with the author named in its description when there is one. */
-data class FeedVideo(val box: Box, val author: String?)
+/**
+ * A video inside the feed.
+ *
+ * @param key the media description, e.g. "suggested reel by Name, 21 313 likes"; it
+ *   identifies the post while its header is off screen.
+ */
+data class FeedVideo(val box: Box, val key: String? = null) {
+    /** Instagram marks recommended and paid media in its description. */
+    val promoted: Boolean
+        get() = key?.lowercase()?.let { text -> promotedPrefixes.any(text::startsWith) } == true
+
+    private companion object {
+        val promotedPrefixes = listOf("suggested ", "sponsored ")
+    }
+}
 
 data class FeedVideoDecision(val video: FeedVideo, val author: String?, val covered: Boolean, val reason: String)
 
 /**
  * Decides which feed videos get a curtain.
  *
- * Instagram puts a Follow button into the header of posts from accounts the user
- * does not follow (suggested posts and ads). Videos under such a header are
- * covered; videos from followed accounts stay visible.
+ * Recommended and paid videos are covered: their description starts with
+ * "suggested" or "sponsored", and their post header has a Follow button.
+ * Videos from followed accounts stay visible.
  */
-class FeedCurtainRules(private val maxHeaderGapPx: Int) {
+class FeedCurtainRules(private val tolerancePx: Int) {
 
-    // Remembered while the service runs, for videos whose header has scrolled off screen.
-    private val followedAuthors = mutableSetOf<String>()
-    private val notFollowedAuthors = mutableSetOf<String>()
+    // Decisions by media description, for videos whose header has scrolled off screen.
+    private val coveredByKey = mutableMapOf<String, Boolean>()
 
-    fun decide(videos: List<FeedVideo>, headers: List<FeedPostHeader>): List<FeedVideoDecision> =
-        videos.filterNot { it.box.isEmpty }.map { video ->
-            val header = headerOf(video, headers)
-            if (header != null) decideByHeader(video, header) else decideByMemory(video)
+    /**
+     * @param buttonRows like/comment rows, which close a post: a header above one of them
+     *   belongs to an earlier post.
+     */
+    fun decide(
+        videos: List<FeedVideo>,
+        headers: List<FeedPostHeader>,
+        buttonRows: List<Box> = emptyList(),
+    ): List<FeedVideoDecision> = outermost(videos).map { video ->
+        val header = headerOf(video, headers, buttonRows)
+        val decision = when {
+            video.promoted -> FeedVideoDecision(video, header?.author, covered = true, reason = "помечено suggested/sponsored")
+            header != null -> decideByHeader(video, header)
+            else -> decideByMemory(video)
         }
+        video.key?.let { coveredByKey[it] = decision.covered }
+        decision
+    }
 
-    private fun decideByHeader(video: FeedVideo, header: FeedPostHeader): FeedVideoDecision {
-        val author = header.author ?: video.author
-        if (author != null) remember(author, header.offersFollow)
-        return if (header.offersFollow) {
-            FeedVideoDecision(video, author, covered = true, reason = "в шапке кнопка Follow")
+    private fun decideByHeader(video: FeedVideo, header: FeedPostHeader): FeedVideoDecision =
+        if (header.offersFollow) {
+            FeedVideoDecision(video, header.author, covered = true, reason = "в шапке кнопка Follow")
         } else {
-            FeedVideoDecision(video, author, covered = false, reason = "подписка")
+            FeedVideoDecision(video, header.author, covered = false, reason = "подписка")
+        }
+
+    private fun decideByMemory(video: FeedVideo): FeedVideoDecision =
+        when (video.key?.let(coveredByKey::get)) {
+            false -> FeedVideoDecision(video, null, covered = false, reason = "подписка, шапка за экраном")
+            true -> FeedVideoDecision(video, null, covered = true, reason = "не подписка, шапка за экраном")
+            // Unknown post: better to hide a friend's video for a moment than to show a stranger's.
+            null -> FeedVideoDecision(video, null, covered = true, reason = "шапка не видна")
+        }
+
+    /** One post holds several nested video containers; keep the outer one. */
+    private fun outermost(videos: List<FeedVideo>): List<FeedVideo> {
+        val distinct = videos.filterNot { it.box.isEmpty }.distinctBy { it.box }
+        return distinct.filter { video ->
+            distinct.none { other -> other !== video && other.box.contains(video.box) }
         }
     }
 
-    private fun decideByMemory(video: FeedVideo): FeedVideoDecision {
-        val author = video.author
-        return when {
-            author == null -> FeedVideoDecision(video, null, covered = true, reason = "шапка не видна")
-            author in followedAuthors -> FeedVideoDecision(video, author, covered = false, reason = "подписка, шапка за экраном")
-            author in notFollowedAuthors -> FeedVideoDecision(video, author, covered = true, reason = "не подписка, шапка за экраном")
-            // Unknown author: better to hide a friend's video for a moment than to show a stranger's.
-            else -> FeedVideoDecision(video, author, covered = true, reason = "шапка не видна")
+    /** The nearest header above the video, unless another post's buttons lie between them. */
+    private fun headerOf(video: FeedVideo, headers: List<FeedPostHeader>, buttonRows: List<Box>): FeedPostHeader? {
+        val header = headers
+            .filter { it.box.overlapsHorizontally(video.box) && it.box.bottom <= video.box.top + tolerancePx }
+            .maxByOrNull { it.box.bottom }
+            ?: return null
+        val closedByButtons = buttonRows.any { row ->
+            row.top >= header.box.bottom - tolerancePx && row.bottom <= video.box.top + tolerancePx
         }
-    }
-
-    /** The header right above the video, if it is on screen. */
-    private fun headerOf(video: FeedVideo, headers: List<FeedPostHeader>): FeedPostHeader? = headers
-        .filter { header ->
-            header.box.overlapsHorizontally(video.box) &&
-                header.box.bottom in (video.box.top - maxHeaderGapPx)..(video.box.top + maxHeaderGapPx)
-        }
-        .maxByOrNull { it.box.bottom }
-
-    private fun remember(author: String, offersFollow: Boolean) {
-        if (offersFollow) {
-            notFollowedAuthors.add(author)
-            followedAuthors.remove(author)
-        } else {
-            followedAuthors.add(author)
-            notFollowedAuthors.remove(author)
-        }
-    }
-
-    companion object {
-        private val authorPattern = Regex("""^(\S+) (posted|shared|опубликовал)""", RegexOption.IGNORE_CASE)
-
-        /** Reads the author from descriptions like "name posted a video in place 16 hours ago". */
-        fun authorFromDescription(description: String): String? =
-            authorPattern.find(description.trim())?.groupValues?.get(1)
+        return header.takeUnless { closedByButtons }
     }
 }

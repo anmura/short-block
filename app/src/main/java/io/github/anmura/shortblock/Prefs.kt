@@ -52,11 +52,7 @@ class Prefs(context: Context) {
     }
 
     /** Keeps reports of the last few distinct screens, newest first. */
-    fun saveDiagnostics(screen: ScreenSnapshot, verdict: Verdict, feedDecisions: List<FeedVideoDecision>) {
-        val feedLines = feedDecisions.map { decision ->
-            val action = if (decision.covered) "шторка" else "показано"
-            "  ${decision.author ?: "автор не найден"} → $action (${decision.reason})"
-        }
+    fun saveDiagnostics(screen: ScreenSnapshot, verdict: Verdict, feedLines: List<String>) {
         // Content events repeat for the same screen; record each screen once.
         val screenHash = (screen.packageName + screen.viewIds.sorted().joinToString(",") + feedLines).hashCode()
         if (screenHash == prefs.getInt(KEY_LAST_DIAGNOSTIC_SCREEN, 0)) return

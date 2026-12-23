@@ -8,6 +8,7 @@ object FeedReader {
 
     private const val ID_PREFIX = "$INSTAGRAM_PACKAGE:id/"
     private const val MAX_DESCRIPTION_ANCESTORS = 4
+    private val mediaDescription = Regex("""\b(reel|video|clip) by """, RegexOption.IGNORE_CASE)
 
     // Ids seen in diagnostics reports from Instagram (December 2026).
     private val feedMarkerIds = listOf("row_feed_profile_header", "row_feed_photo_profile_name", "row_feed_button_like")
@@ -35,14 +36,16 @@ object FeedReader {
     }
 
     fun videos(root: AccessibilityNodeInfo): List<FeedVideo> =
-        visibleNodes(root, "video_container").map { FeedVideo(boxOf(it), authorNear(it)) }
+        visibleNodes(root, "video_container").map { FeedVideo(boxOf(it), mediaDescriptionNear(it)) }
 
-    /** The video's own description or one of its parents' says who posted it. */
-    private fun authorNear(node: AccessibilityNodeInfo): String? {
+    fun buttonRows(root: AccessibilityNodeInfo): List<Box> = visibleNodes(root, "row_feed_view_group_buttons").map(::boxOf)
+
+    /** The video or one of its parents describes the media, e.g. "suggested reel by Name, 21 313 likes". */
+    private fun mediaDescriptionNear(node: AccessibilityNodeInfo): String? {
         var current: AccessibilityNodeInfo? = node
         repeat(MAX_DESCRIPTION_ANCESTORS + 1) {
-            val description = current?.contentDescription?.toString()
-            description?.let(FeedCurtainRules::authorFromDescription)?.let { return it }
+            val description = current?.contentDescription?.toString()?.trim()
+            if (description != null && mediaDescription.containsMatchIn(description)) return description
             current = current?.parent ?: return null
         }
         return null

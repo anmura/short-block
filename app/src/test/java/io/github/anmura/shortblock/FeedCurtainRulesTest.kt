@@ -1,17 +1,18 @@
 package io.github.anmura.shortblock
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FeedCurtainRulesTest {
 
-    private val rules = FeedCurtainRules(maxHeaderGapPx = 100)
+    private val rules = FeedCurtainRules(tolerancePx = 50)
 
     private fun header(top: Int, author: String, offersFollow: Boolean) =
         FeedPostHeader(Box(0, top, 1080, top + 150), author, offersFollow)
 
-    private fun video(top: Int, author: String? = null) = FeedVideo(Box(0, top, 1080, top + 1300), author)
+    private fun video(top: Int, key: String? = null) = FeedVideo(Box(0, top, 1080, top + 1300), key)
+
+    private fun buttons(top: Int) = Box(0, top, 1080, top + 120)
 
     @Test
     fun `video from a followed account stays visible`() {
@@ -22,9 +23,25 @@ class FeedCurtainRulesTest {
 
     @Test
     fun `video under a follow button is covered`() {
+        val decisions = rules.decide(listOf(video(450)), listOf(header(300, "goodlystore.ua", offersFollow = true)))
+
+        assertEquals(true, decisions.single().covered)
+    }
+
+    @Test
+    fun `header is found even with a gap above the video`() {
+        // Suggested reels and carousels leave space between the header and the media.
+        val decisions = rules.decide(listOf(video(700)), listOf(header(300, "mono.tallinn", offersFollow = false)))
+
+        assertEquals(false, decisions.single().covered)
+    }
+
+    @Test
+    fun `header of an earlier post is not used`() {
         val decisions = rules.decide(
-            listOf(video(450)),
-            listOf(header(300, "barsik_in_the_mountains", offersFollow = true)),
+            listOf(video(1200)),
+            listOf(header(0, "mono.tallinn", offersFollow = false)),
+            buttonRows = listOf(buttons(1000)),
         )
 
         assertEquals(true, decisions.single().covered)
@@ -32,44 +49,48 @@ class FeedCurtainRulesTest {
 
     @Test
     fun `each video is judged by its own header`() {
-        val followed = video(450)
-        val suggested = video(2100)
         val decisions = rules.decide(
-            listOf(followed, suggested),
-            listOf(header(300, "mono.tallinn", offersFollow = false), header(1950, "barsik", offersFollow = true)),
+            listOf(video(450), video(2100)),
+            listOf(header(300, "mono.tallinn", offersFollow = false), header(1950, "goodlystore.ua", offersFollow = true)),
+            buttonRows = listOf(buttons(1750)),
         )
 
         assertEquals(listOf(false, true), decisions.map { it.covered })
     }
 
     @Test
-    fun `a header far above the video belongs to another post`() {
-        val decisions = rules.decide(listOf(video(1200, "stranger")), listOf(header(0, "mono.tallinn", offersFollow = false)))
+    fun `nested video containers count as one video`() {
+        val outer = video(450)
+        val inner = FeedVideo(Box(0, 500, 1080, 1700))
+        val decisions = rules.decide(
+            listOf(outer, inner, outer),
+            listOf(header(300, "mono.tallinn", offersFollow = false)),
+        )
 
-        assertEquals(true, decisions.single().covered)
+        assertEquals(listOf(outer), decisions.map { it.video })
     }
 
     @Test
-    fun `authors are remembered after their header scrolls away`() {
-        rules.decide(listOf(video(450)), listOf(header(300, "mono.tallinn", offersFollow = false)))
-        rules.decide(listOf(video(450)), listOf(header(300, "barsik", offersFollow = true)))
+    fun `suggested and sponsored videos are covered without a header`() {
+        val decisions = rules.decide(
+            listOf(video(0, "suggested reel by Goodly Store, 21 313 likes"), video(1400, "Sponsored video by Fever")),
+            emptyList(),
+        )
 
-        val decisions = rules.decide(listOf(video(0, "mono.tallinn"), video(1400, "barsik")), emptyList())
-
-        assertEquals(listOf(false, true), decisions.map { it.covered })
+        assertEquals(listOf(true, true), decisions.map { it.covered })
     }
 
     @Test
-    fun `video without a header or known author is covered`() {
+    fun `posts are remembered after their header scrolls away`() {
+        rules.decide(listOf(video(450, "reel by Mono, 10 likes")), listOf(header(300, "mono.tallinn", offersFollow = false)))
+
+        val decisions = rules.decide(listOf(video(0, "reel by Mono, 10 likes")), emptyList())
+
+        assertEquals(false, decisions.single().covered)
+    }
+
+    @Test
+    fun `video without a header or known post is covered`() {
         assertEquals(true, rules.decide(listOf(video(0)), emptyList()).single().covered)
-    }
-
-    @Test
-    fun `author is read from the video description`() {
-        assertEquals(
-            "barsik_in_the_mountains",
-            FeedCurtainRules.authorFromDescription("barsik_in_the_mountains posted a video in чегет 3463м 16 hours ago"),
-        )
-        assertNull(FeedCurtainRules.authorFromDescription("turn sound on"))
     }
 }
