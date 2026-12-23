@@ -66,4 +66,13 @@ class CurtainTrackerTest {
 
         assertEquals(moved.top - 300, tracker.boxesAt(now = 1100, maxLead = 300).single().top)
     }
+
+    @Test
+    fun `speed is measured on the moving edge of a clipped curtain`() {
+        // The top is clipped at the screen edge and stands still; the bottom moves up.
+        tracker.update(listOf(Box(0, 135, 1080, 2000)), emptyMap(), now = 1000)
+        tracker.update(listOf(Box(0, 135, 1080, 1900)), emptyMap(), now = 1100)
+
+        assertEquals(-1f, tracker.velocity)
+    }
 }

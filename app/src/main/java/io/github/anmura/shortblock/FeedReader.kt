@@ -8,6 +8,7 @@ object FeedReader {
 
     private const val ID_PREFIX = "$INSTAGRAM_PACKAGE:id/"
     private const val MAX_DESCRIPTION_ANCESTORS = 4
+    private const val MAX_DESCRIPTION_DESCENDANTS = 40
     private val mediaDescription = Regex("""\b(reel|video|clip) by """, RegexOption.IGNORE_CASE)
 
     // Ids seen in diagnostics reports from Instagram (December 2026).
@@ -43,16 +44,30 @@ object FeedReader {
 
     fun buttonRows(root: AccessibilityNodeInfo): List<Box> = visibleNodes(root, "row_feed_view_group_buttons").map(::boxOf)
 
-    /** The video or one of its parents describes the media, e.g. "suggested reel by Name, 21 313 likes". */
+    /**
+     * The media description, e.g. "suggested reel by Name, 21 313 likes". It sits on a
+     * view inside the video container, or on one of its parents.
+     */
     private fun mediaDescriptionNear(node: AccessibilityNodeInfo): String? {
-        var current: AccessibilityNodeInfo? = node
-        repeat(MAX_DESCRIPTION_ANCESTORS + 1) {
-            val description = current?.contentDescription?.toString()?.trim()
-            if (description != null && mediaDescription.containsMatchIn(description)) return description
-            current = current?.parent ?: return null
+        val queue = ArrayDeque(listOf(node))
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_DESCRIPTION_DESCENDANTS) {
+            val current = queue.removeFirst()
+            visited++
+            mediaDescriptionOf(current)?.let { return it }
+            for (index in 0 until current.childCount) current.getChild(index)?.let(queue::add)
+        }
+        var ancestor = node.parent
+        repeat(MAX_DESCRIPTION_ANCESTORS) {
+            val current = ancestor ?: return null
+            mediaDescriptionOf(current)?.let { return it }
+            ancestor = current.parent
         }
         return null
     }
+
+    private fun mediaDescriptionOf(node: AccessibilityNodeInfo): String? =
+        node.contentDescription?.toString()?.trim()?.takeIf(mediaDescription::containsMatchIn)
 
     private fun visibleNodes(root: AccessibilityNodeInfo, id: String): List<AccessibilityNodeInfo> =
         root.findAccessibilityNodeInfosByViewId(ID_PREFIX + id).filter { it.isVisibleToUser }

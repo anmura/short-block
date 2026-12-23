@@ -1,14 +1,20 @@
+<!-- A play button crossed out by a red ring and slash. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="96dp"
-    android:height="96dp"
+    android:width="88dp"
+    android:height="88dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M12,3A9,9 0,1 1,11.99 3Z"
-        android:strokeWidth="1.6"
-        android:strokeColor="#111111" />
+        android:fillAlpha="0.85"
+        android:fillColor="#111111"
+        android:pathData="M9.6,8.2L16.2,12L9.6,15.8Z" />
     <path
-        android:pathData="M5.64,5.64L18.36,18.36"
-        android:strokeWidth="1.6"
-        android:strokeColor="#111111" />
+        android:pathData="M12,2.8A9.2,9.2 0,1 1,11.99 2.8Z"
+        android:strokeWidth="2.2"
+        android:strokeColor="#A32D2D" />
+    <path
+        android:pathData="M5.5,5.5L18.5,18.5"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2"
+        android:strokeColor="#A32D2D" />
 </vector>

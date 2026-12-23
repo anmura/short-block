@@ -12,7 +12,7 @@ import android.view.View
 import android.view.WindowManager
 
 /**
- * One transparent full-screen window that draws light curtains with a crossed-out
+ * One transparent full-screen window that draws greyish curtains with a crossed-out
  * circle over feed videos. It lets touches through, so the feed still scrolls, and
  * stays in place while Instagram is open, so curtains never blink on and off.
  */
@@ -60,7 +60,7 @@ class FeedCurtains(private val service: AccessibilityService) {
         /** Curtains are clipped to the feed so they never cover the tab bar. */
         var feedArea: Box? = null
 
-        private val paper = Paint().apply { color = Color.parseColor("#F4F1EA") }
+        private val paper = Paint().apply { color = Color.parseColor("#DED8CC") }
         private val icon = requireNotNull(context.getDrawable(R.drawable.ic_blocked))
         private val iconSize = (ICON_DP * resources.displayMetrics.density).toInt()
         private val location = IntArray(2)
@@ -77,11 +77,14 @@ class FeedCurtains(private val service: AccessibilityService) {
                 val top = visible.top - offsetY
                 canvas.drawRect(left.toFloat(), top.toFloat(), (left + visible.width).toFloat(), (top + visible.height).toFloat(), paper)
 
-                val size = minOf(iconSize, minOf(visible.width, visible.height) / 2)
-                val iconLeft = left + (visible.width - size) / 2
-                val iconTop = top + (visible.height - size) / 2
-                icon.setBounds(iconLeft, iconTop, iconLeft + size, iconTop + size)
+                // A fixed-size icon in the middle of the visible part, cut off at the edges.
+                val iconLeft = left + (visible.width - iconSize) / 2
+                val iconTop = top + (visible.height - iconSize) / 2
+                icon.setBounds(iconLeft, iconTop, iconLeft + iconSize, iconTop + iconSize)
+                canvas.save()
+                canvas.clipRect(left, top, left + visible.width, top + visible.height)
                 icon.draw(canvas)
+                canvas.restore()
             }
             if (tracker.isAnimating(now)) Choreographer.getInstance().postFrameCallback(nextFrame)
         }
@@ -92,7 +95,7 @@ class FeedCurtains(private val service: AccessibilityService) {
         }
 
         private companion object {
-            const val ICON_DP = 96
+            const val ICON_DP = 88
             const val MAX_LEAD_PERCENT = 60
         }
     }

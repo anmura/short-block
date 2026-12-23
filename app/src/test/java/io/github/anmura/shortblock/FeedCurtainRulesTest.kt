@@ -115,4 +115,47 @@ class FeedCurtainRulesTest {
         assertEquals(null, rules.follow(listOf(video(450).box, video(2100).box), decided, maxShiftPx = 400))
         assertEquals(null, rules.follow(listOf(video(1500).box), decided, maxShiftPx = 400))
     }
+
+    @Test
+    fun `header inside the video container decides and stays visible`() {
+        // Positions from a diagnostics report: Instagram puts the header inside video_container.
+        val post = FeedVideo(Box(0, 1285, 1080, 2728))
+        val decisions = rules.decide(listOf(post), listOf(header(1285, "thoughts.head", offersFollow = true)))
+
+        assertEquals(true, decisions.single().covered)
+        assertEquals(Box(0, 1435, 1080, 2728), decisions.single().cover)
+    }
+
+    @Test
+    fun `header clipped at the top of the screen still belongs to its video`() {
+        val post = FeedVideo(Box(0, 151, 1080, 2387))
+        val clippedHeader = FeedPostHeader(Box(0, 135, 1080, 317), "penita_weasel", offersFollow = true)
+
+        val decision = rules.decide(listOf(post), listOf(clippedHeader)).single()
+
+        assertEquals(true, decision.covered)
+        assertEquals(317, decision.cover.top)
+    }
+
+    @Test
+    fun `button row inside the video container ends the cover`() {
+        val post = FeedVideo(Box(0, 300, 1080, 2400))
+        val decision = rules.decide(
+            listOf(post),
+            listOf(header(300, "goodlystore.ua", offersFollow = true)),
+            buttonRows = listOf(buttons(2200)),
+        ).single()
+
+        assertEquals(Box(0, 450, 1080, 2200), decision.cover)
+    }
+
+    @Test
+    fun `cover keeps below the header while the feed scrolls`() {
+        val decided = rules.decide(listOf(FeedVideo(Box(0, 1285, 1080, 2728))), listOf(header(1285, "thoughts.head", offersFollow = true)))
+
+        // The box is clipped at the bottom of the screen, so only its top edge moves.
+        val moved = rules.follow(listOf(Box(0, 1185, 1080, 2728)), decided, maxShiftPx = 400)
+
+        assertEquals(Box(0, 1335, 1080, 2728), moved?.single()?.cover)
+    }
 }

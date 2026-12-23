@@ -71,7 +71,7 @@ class CurtainTracker(
     private fun coveredShifts(covered: List<Box>): List<Int> {
         val previous = tracked.filter { it.seenAt == updatedAt }.map { it.box }
         return covered.mapNotNull { box ->
-            previous.minByOrNull { abs(it.top - box.top) }?.let { box.top - it.top }
+            previous.minByOrNull { abs(it.centerY - box.centerY) }?.let(box::movementFrom)
         }
     }
 

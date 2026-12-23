@@ -64,7 +64,8 @@ class BlockerService : AccessibilityService() {
         // Our own windows; any other app may mean the user left Instagram.
         if (eventPackage == packageName) return
         if (eventPackage == INSTAGRAM_PACKAGE) {
-            scheduleCurtainUpdate()
+            // While polling, curtains follow every frame and new videos are decided there.
+            if (!polling) scheduleCurtainUpdate()
             if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) startPolling()
         }
         if (isSwipeToNextDirectReel(event)) {
@@ -218,7 +219,7 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun showCurtains(anchorTops: Map<String, Int>, now: Long) {
-        val covered = feedDecisions.filter { it.covered }.map { it.video.box }
+        val covered = feedDecisions.filter { it.covered }.map { it.cover }.filterNot { it.isEmpty }
         curtains.update(covered, anchorTops, feedArea, now)
         if (covered.isEmpty()) {
             sound.release(SoundGuard.Reason.FEED_CURTAIN)
@@ -231,7 +232,9 @@ class BlockerService : AccessibilityService() {
         val videos = feedDecisions.map { decision ->
             val action = if (decision.covered) "шторка" else "показано"
             val name = decision.author ?: decision.video.key ?: "без описания"
-            "  видео y=${decision.video.box.top}..${decision.video.box.bottom}: $name → $action (${decision.reason})"
+            val box = decision.video.box
+            val cover = decision.cover
+            "  видео y=${box.top}..${box.bottom}, медиа y=${cover.top}..${cover.bottom}: $name → $action (${decision.reason})"
         }
         val headers = feedHeaders.map { header ->
             "  шапка y=${header.box.top}..${header.box.bottom}: ${header.author ?: "?"}, Follow: ${header.offersFollow}"

@@ -51,6 +51,7 @@ class MainActivity : Activity() {
         heading("Short Block", sizeSp = 28f)
         renderServiceStatus()
         paragraph("Сегодня заблокировано: ${prefs.blockedToday} · Всего: ${prefs.blockedTotal}")
+        if (prefs.diagnosticsEnabled) copyReportButton()
 
         heading("Что блокировать")
         toggle("Reels в Instagram", prefs.blockInstagramReels) { prefs.blockInstagramReels = it }
@@ -115,15 +116,18 @@ class MainActivity : Activity() {
         }
         if (!prefs.diagnosticsEnabled) return
 
-        val report = prefs.diagnostics().ifEmpty { "Пока пусто: откройте Instagram или YouTube." }
-        paragraph(report).apply {
+        copyReportButton()
+        paragraph(prefs.diagnostics().ifEmpty { "Пока пусто: откройте Instagram или YouTube." }).apply {
             typeface = Typeface.MONOSPACE
             textSize = 12f
             setTextIsSelectable(true)
         }
+    }
+
+    private fun copyReportButton() {
         button("Скопировать отчёт") {
             val clipboard = getSystemService(ClipboardManager::class.java)
-            clipboard.setPrimaryClip(ClipData.newPlainText("Short Block", report))
+            clipboard.setPrimaryClip(ClipData.newPlainText("Short Block", prefs.diagnostics()))
             Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show()
         }
     }

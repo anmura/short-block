@@ -19,6 +19,18 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     fun contains(other: Box): Boolean =
         other.left >= left && other.right <= right && other.top >= top && other.bottom <= bottom
 
+    val centerY: Int get() = (top + bottom) / 2
+
+    /**
+     * How far content moved from [previous] to this box. Boxes are clipped at the
+     * screen edges, where one edge stands still, so the edge that moved more is right.
+     */
+    fun movementFrom(previous: Box): Int {
+        val topShift = top - previous.top
+        val bottomShift = bottom - previous.bottom
+        return if (abs(topShift) >= abs(bottomShift)) topShift else bottomShift
+    }
+
     fun overlapsVertically(other: Box): Boolean = top < other.bottom && other.top < bottom
 
     fun shiftedVertically(dy: Int): Box = copy(top = top + dy, bottom = bottom + dy)
@@ -47,7 +59,37 @@ data class FeedVideo(val box: Box, val key: String? = null) {
     }
 }
 
-data class FeedVideoDecision(val video: FeedVideo, val author: String?, val covered: Boolean, val reason: String)
+/**
+ * @param mediaTop where the media starts: Instagram puts the post header inside the
+ *   video container, and the header stays visible. In screen pixels, may lie off screen.
+ * @param mediaBottom where the like/comment row below the media starts.
+ */
+data class FeedVideoDecision(
+    val video: FeedVideo,
+    val author: String?,
+    val covered: Boolean,
+    val reason: String,
+    val mediaTop: Int = NO_LIMIT_ABOVE,
+    val mediaBottom: Int = NO_LIMIT_BELOW,
+) {
+    /** The part of the video container to cover. */
+    val cover: Box
+        get() = video.box.copy(top = maxOf(video.box.top, mediaTop), bottom = minOf(video.box.bottom, mediaBottom))
+
+    fun movedTo(box: Box): FeedVideoDecision {
+        val dy = box.movementFrom(video.box)
+        return copy(
+            video = video.copy(box = box),
+            mediaTop = if (mediaTop == NO_LIMIT_ABOVE) mediaTop else mediaTop + dy,
+            mediaBottom = if (mediaBottom == NO_LIMIT_BELOW) mediaBottom else mediaBottom + dy,
+        )
+    }
+
+    private companion object {
+        const val NO_LIMIT_ABOVE = Int.MIN_VALUE
+        const val NO_LIMIT_BELOW = Int.MAX_VALUE
+    }
+}
 
 /**
  * Decides which feed videos get a curtain.
@@ -70,14 +112,21 @@ class FeedCurtainRules(private val tolerancePx: Int) {
         headers: List<FeedPostHeader>,
         buttonRows: List<Box> = emptyList(),
     ): List<FeedVideoDecision> = outermost(videos).map { video ->
-        val header = headerOf(video, headers, buttonRows)
+        val headerInside = headerInside(video, headers)
+        val header = headerInside ?: headerAbove(video, headers, buttonRows)
         val decision = when {
             video.promoted -> FeedVideoDecision(video, header?.author, covered = true, reason = "помечено suggested/sponsored")
             header != null -> decideByHeader(video, header)
             else -> decideByMemory(video)
         }
         video.key?.let { coveredByKey[it] = decision.covered }
-        decision
+
+        val mediaTop = headerInside?.box?.bottom ?: decision.mediaTop
+        val mediaBottom = buttonRows
+            .filter { it.overlapsHorizontally(video.box) && it.top > maxOf(video.box.top, mediaTop) && it.top < video.box.bottom }
+            .minOfOrNull { it.top }
+            ?: decision.mediaBottom
+        decision.copy(mediaTop = mediaTop, mediaBottom = mediaBottom)
     }
 
     private fun decideByHeader(video: FeedVideo, header: FeedPostHeader): FeedVideoDecision =
@@ -106,7 +155,7 @@ class FeedCurtainRules(private val tolerancePx: Int) {
                 ?.takeIf { shiftBetween(it.video.box, current.box) <= maxShiftPx }
                 ?: return null
             remaining.remove(match)
-            match.copy(video = match.video.copy(box = current.box))
+            match.movedTo(current.box)
         }
     }
 
@@ -121,8 +170,13 @@ class FeedCurtainRules(private val tolerancePx: Int) {
         }
     }
 
+    /** Instagram often puts the post header inside the video container. */
+    private fun headerInside(video: FeedVideo, headers: List<FeedPostHeader>): FeedPostHeader? = headers
+        .filter { it.box.overlapsHorizontally(video.box) && it.box.centerY in video.box.top..video.box.bottom }
+        .minByOrNull { it.box.top }
+
     /** The nearest header above the video, unless another post's buttons lie between them. */
-    private fun headerOf(video: FeedVideo, headers: List<FeedPostHeader>, buttonRows: List<Box>): FeedPostHeader? {
+    private fun headerAbove(video: FeedVideo, headers: List<FeedPostHeader>, buttonRows: List<Box>): FeedPostHeader? {
         val header = headers
             .filter { it.box.overlapsHorizontally(video.box) && it.box.bottom <= video.box.top + tolerancePx }
             .maxByOrNull { it.box.bottom }
