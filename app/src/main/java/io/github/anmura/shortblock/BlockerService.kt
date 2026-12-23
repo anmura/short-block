@@ -5,14 +5,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.Toast
 
 /**
- * Watches Instagram and YouTube screens. Full-screen Reels and Shorts are closed
- * with the Back action and replaced by the shame screen; Reels inside the
- * Instagram feed are scrolled past. A Reel opened from a Direct chat may play,
- * but swiping to the next one closes it.
+ * Watches Instagram and YouTube screens. Full-screen Reels and Shorts are covered
+ * by the shame screen and closed with the Back action. Videos in the Instagram
+ * feed from accounts the user does not follow get a curtain. A Reel opened from
+ * a Direct chat may play, but swiping to the next one closes it.
  */
 class BlockerService : AccessibilityService() {
 
@@ -20,24 +18,44 @@ class BlockerService : AccessibilityService() {
     private val directReels = DirectReelGate()
     private lateinit var prefs: Prefs
     private lateinit var overlay: ShameOverlay
+    private lateinit var curtains: FeedCurtains
+    private lateinit var curtainRules: FeedCurtainRules
+    private lateinit var sound: SoundGuard
 
     private var inspectionScheduled = false
+    private var lastInspectionAt = 0L
+    private var curtainUpdateScheduled = false
     private var lastBlockAt = 0L
+    private var feedDecisions: List<FeedVideoDecision> = emptyList()
 
     private val inspection = Runnable {
         inspectionScheduled = false
+        lastInspectionAt = SystemClock.uptimeMillis()
         inspectActiveWindow()
+    }
+
+    private val curtainUpdate = Runnable {
+        curtainUpdateScheduled = false
+        updateCurtains()
     }
 
     override fun onServiceConnected() {
         prefs = Prefs(this)
-        // After the shame screen closes, check again in case the video is still open.
-        overlay = ShameOverlay(this, onDismiss = ::scheduleInspection)
+        sound = SoundGuard(this)
+        curtains = FeedCurtains(this)
+        curtainRules = FeedCurtainRules(maxHeaderGapPx = (MAX_HEADER_GAP_DP * resources.displayMetrics.density).toInt())
+        overlay = ShameOverlay(this) {
+            sound.release(SoundGuard.Reason.SHAME_SCREEN)
+            // Check again in case the video is still open, and bring the curtains back.
+            scheduleInspection()
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        val packageName = event.packageName?.toString() ?: return
-        if (packageName !in WATCHED_PACKAGES) return
+        val eventPackage = event.packageName?.toString() ?: return
+        // Our own windows; any other app may mean the user left Instagram.
+        if (eventPackage == packageName) return
+        if (eventPackage == INSTAGRAM_PACKAGE) scheduleCurtainUpdate()
         if (isSwipeToNextDirectReel(event)) {
             blockFullscreenVideo(SystemClock.elapsedRealtime())
             return
@@ -48,16 +66,31 @@ class BlockerService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        if (::overlay.isInitialized) overlay.hide()
+        if (::overlay.isInitialized) {
+            curtains.hide()
+            overlay.hide()
+            sound.releaseAll()
+        }
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
-    /** Content events arrive in bursts; inspect the screen once per burst. */
+    /**
+     * Inspects at once on the first event, then at most every [MIN_INSPECTION_INTERVAL_MS]
+     * while events keep coming, so a Reel is caught within a fraction of a second.
+     */
     private fun scheduleInspection() {
         if (inspectionScheduled) return
         inspectionScheduled = true
-        handler.postDelayed(inspection, INSPECTION_DELAY_MS)
+        val wait = lastInspectionAt + MIN_INSPECTION_INTERVAL_MS - SystemClock.uptimeMillis()
+        handler.postDelayed(inspection, wait.coerceAtLeast(0))
+    }
+
+    /** Curtains follow the feed on every scroll event. */
+    private fun scheduleCurtainUpdate() {
+        if (curtainUpdateScheduled) return
+        curtainUpdateScheduled = true
+        handler.post(curtainUpdate)
     }
 
     private fun isSwipeToNextDirectReel(event: AccessibilityEvent): Boolean {
@@ -71,52 +104,60 @@ class BlockerService : AccessibilityService() {
 
     private fun inspectActiveWindow() {
         if (overlay.isShowing) return
+        scheduleCurtainUpdate()
         val root = rootInActiveWindow ?: return
-        val packageName = root.packageName?.toString() ?: return
-        if (packageName !in WATCHED_PACKAGES) return
+        val windowPackage = root.packageName?.toString() ?: return
+        if (windowPackage !in WATCHED_PACKAGES) return
 
         val screen = ScreenReader.read(root)
         val verdict = ScreenDetector.verdict(screen, prefs.blockSettings())
-        if (prefs.diagnosticsEnabled) prefs.saveDiagnostics(screen, verdict)
-        if (packageName == INSTAGRAM_PACKAGE && verdict != Verdict.FULLSCREEN_SHORT_VIDEO) {
-            directReels.onOtherScreen(screen)
+        val isInstagram = windowPackage == INSTAGRAM_PACKAGE
+        if (prefs.diagnosticsEnabled) {
+            prefs.saveDiagnostics(screen, verdict, if (isInstagram) feedDecisions else emptyList())
         }
+        if (isInstagram && verdict != Verdict.FULLSCREEN_SHORT_VIDEO) directReels.onOtherScreen(screen)
+        if (verdict != Verdict.FULLSCREEN_SHORT_VIDEO) return
 
         val now = SystemClock.elapsedRealtime()
         if (now - lastBlockAt < BLOCK_COOLDOWN_MS) return
-
-        when (verdict) {
-            Verdict.ALLOW -> Unit
-            Verdict.FULLSCREEN_SHORT_VIDEO -> {
-                val fromChat = packageName == INSTAGRAM_PACKAGE &&
-                    prefs.allowReelsFromChats &&
-                    directReels.allowsReel(screen, now)
-                if (!fromChat) blockFullscreenVideo(now)
-            }
-            Verdict.FEED_SHORT_VIDEO -> {
-                lastBlockAt = now
-                skipFeedItem(root)
-            }
-        }
+        val fromChat = isInstagram && prefs.allowReelsFromChats && directReels.allowsReel(screen, now)
+        if (!fromChat) blockFullscreenVideo(now)
     }
 
     private fun blockFullscreenVideo(now: Long) {
         lastBlockAt = now
         directReels.onReelBlocked()
-        performGlobalAction(GLOBAL_ACTION_BACK)
+        hideCurtains()
+        // Cover the video first; Back still reaches Instagram because the overlay never takes focus.
+        sound.hold(SoundGuard.Reason.SHAME_SCREEN)
         overlay.show(prefs.recordBlock())
+        performGlobalAction(GLOBAL_ACTION_BACK)
     }
 
-    private fun skipFeedItem(root: AccessibilityNodeInfo) {
-        val feed = ScreenReader.findScrollable(root) ?: return
-        if (!feed.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return
-        prefs.recordBlock()
-        Toast.makeText(this, "Рилс в ленте пропущен", Toast.LENGTH_SHORT).show()
+    private fun updateCurtains() {
+        if (!prefs.blockInstagramFeedReels || overlay.isShowing) return hideCurtains()
+        val root = rootInActiveWindow
+        if (root?.packageName?.toString() != INSTAGRAM_PACKAGE || !FeedReader.isFeed(root)) return hideCurtains()
+
+        feedDecisions = curtainRules.decide(FeedReader.videos(root), FeedReader.headers(root))
+        val covered = feedDecisions.filter { it.covered }.map { it.video.box }
+        curtains.show(covered)
+        if (covered.isEmpty()) {
+            sound.release(SoundGuard.Reason.FEED_CURTAIN)
+        } else {
+            sound.hold(SoundGuard.Reason.FEED_CURTAIN)
+        }
+    }
+
+    private fun hideCurtains() {
+        curtains.hide()
+        sound.release(SoundGuard.Reason.FEED_CURTAIN)
     }
 
     private companion object {
         val WATCHED_PACKAGES = setOf(INSTAGRAM_PACKAGE, YOUTUBE_PACKAGE)
-        const val INSPECTION_DELAY_MS = 250L
+        const val MIN_INSPECTION_INTERVAL_MS = 120L
         const val BLOCK_COOLDOWN_MS = 1200L
+        const val MAX_HEADER_GAP_DP = 48
     }
 }

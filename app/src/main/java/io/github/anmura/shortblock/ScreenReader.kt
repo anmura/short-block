@@ -33,16 +33,6 @@ object ScreenReader {
         )
     }
 
-    /** The first visible node that can scroll forward, usually the feed list. */
-    fun findScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        var found: AccessibilityNodeInfo? = null
-        visitVisibleNodes(root) { node ->
-            if (node.isScrollable) found = node
-            found != null
-        }
-        return found
-    }
-
     /** Breadth-first walk over visible nodes; stops when [visit] returns true. */
     private fun visitVisibleNodes(root: AccessibilityNodeInfo, visit: (AccessibilityNodeInfo) -> Boolean) {
         val queue = ArrayDeque<AccessibilityNodeInfo>()

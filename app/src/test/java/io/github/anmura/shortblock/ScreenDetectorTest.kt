@@ -5,8 +5,8 @@ import org.junit.Test
 
 class ScreenDetectorTest {
 
-    private val blockEverything = BlockSettings(instagramReels = true, instagramFeedReels = true, youtubeShorts = true)
-    private val blockNothing = BlockSettings(instagramReels = false, instagramFeedReels = false, youtubeShorts = false)
+    private val blockEverything = BlockSettings(instagramReels = true, youtubeShorts = true)
+    private val blockNothing = BlockSettings(instagramReels = false, youtubeShorts = false)
 
     @Test
     fun `instagram stories are allowed`() {
@@ -30,17 +30,9 @@ class ScreenDetectorTest {
     }
 
     @Test
-    fun `instagram reel inside the feed is skipped`() {
-        val feedWithReelView = instagram("row_feed_photo_imageview", "clips_media_component", "clips_tab")
-        val feedWithReelDescription = instagram("row_feed_photo_imageview", descriptions = listOf("reel by someone"))
-
-        assertEquals(Verdict.FEED_SHORT_VIDEO, ScreenDetector.verdict(feedWithReelView, blockEverything))
-        assertEquals(Verdict.FEED_SHORT_VIDEO, ScreenDetector.verdict(feedWithReelDescription, blockEverything))
-    }
-
-    @Test
-    fun `instagram reels tab description alone is not a feed reel`() {
-        val feed = instagram("row_feed_photo_imageview", descriptions = listOf("reels"))
+    fun `instagram feed with a video is left to the curtains`() {
+        // Ids from a real diagnostics report of a suggested video in the feed.
+        val feed = instagram("row_feed_profile_header", "inline_follow_button", "video_container", "clips_tab")
 
         assertEquals(Verdict.ALLOW, ScreenDetector.verdict(feed, blockEverything))
     }

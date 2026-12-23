@@ -54,7 +54,7 @@ class MainActivity : Activity() {
 
         heading("Что блокировать")
         toggle("Reels в Instagram", prefs.blockInstagramReels) { prefs.blockInstagramReels = it }
-        toggle("Reels в ленте Instagram", prefs.blockInstagramFeedReels) { prefs.blockInstagramFeedReels = it }
+        toggle("Шторка на видео в ленте от тех, на кого нет подписки", prefs.blockInstagramFeedReels) { prefs.blockInstagramFeedReels = it }
         toggle("Shorts в YouTube", prefs.blockYoutubeShorts) { prefs.blockYoutubeShorts = it }
         toggle("Пускать рилсы из переписки (без пролистывания)", prefs.allowReelsFromChats) {
             prefs.allowReelsFromChats = it

@@ -31,7 +31,6 @@ class Prefs(context: Context) {
 
     fun blockSettings() = BlockSettings(
         instagramReels = blockInstagramReels,
-        instagramFeedReels = blockInstagramFeedReels,
         youtubeShorts = blockYoutubeShorts,
     )
 
@@ -53,9 +52,13 @@ class Prefs(context: Context) {
     }
 
     /** Keeps reports of the last few distinct screens, newest first. */
-    fun saveDiagnostics(screen: ScreenSnapshot, verdict: Verdict) {
+    fun saveDiagnostics(screen: ScreenSnapshot, verdict: Verdict, feedDecisions: List<FeedVideoDecision>) {
+        val feedLines = feedDecisions.map { decision ->
+            val action = if (decision.covered) "шторка" else "показано"
+            "  ${decision.author ?: "автор не найден"} → $action (${decision.reason})"
+        }
         // Content events repeat for the same screen; record each screen once.
-        val screenHash = (screen.packageName + screen.viewIds.sorted().joinToString(",")).hashCode()
+        val screenHash = (screen.packageName + screen.viewIds.sorted().joinToString(",") + feedLines).hashCode()
         if (screenHash == prefs.getInt(KEY_LAST_DIAGNOSTIC_SCREEN, 0)) return
 
         val report = buildString {
@@ -64,6 +67,10 @@ class Prefs(context: Context) {
             if (screen.packageName == INSTAGRAM_PACKAGE) {
                 appendLine("Чат Direct: ${ScreenDetector.isInstagramDirectChat(screen)}")
                 appendLine("Автор рилса: ${ScreenDetector.reelSignature(screen) ?: "не найден"}")
+            }
+            if (feedLines.isNotEmpty()) {
+                appendLine("Видео в ленте:")
+                feedLines.forEach(::appendLine)
             }
             appendLine("ID элементов:")
             screen.viewIds.sorted().forEach { appendLine("  $it") }

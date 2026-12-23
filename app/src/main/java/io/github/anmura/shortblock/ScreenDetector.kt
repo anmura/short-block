@@ -16,7 +16,6 @@ data class ScreenSnapshot(
 
 data class BlockSettings(
     val instagramReels: Boolean,
-    val instagramFeedReels: Boolean,
     val youtubeShorts: Boolean,
 )
 
@@ -25,9 +24,6 @@ enum class Verdict {
 
     /** A full-screen short-video player: close it and show the shame screen. */
     FULLSCREEN_SHORT_VIDEO,
-
-    /** A short video playing inside a feed: scroll past it. */
-    FEED_SHORT_VIDEO,
 }
 
 /**
@@ -43,7 +39,6 @@ object ScreenDetector {
     private val instagramStoryIdPrefixes = listOf("reel_viewer")
     private val instagramFullscreenReelIdPrefixes = listOf("clips_viewer", "root_clips_layout")
     private val instagramReelPagerIdPrefixes = listOf("clips_viewer")
-    private val instagramReelDescriptionPrefixes = listOf("reel by ", "reels by ", "reel от ", "видео reels")
     private val instagramChatIdPrefixes = listOf("direct_thread", "row_thread", "thread_composer", "direct_composer")
     private val instagramReelAuthorIdMarkers = listOf("username", "author")
 
@@ -86,20 +81,8 @@ object ScreenDetector {
             return Verdict.FULLSCREEN_SHORT_VIDEO
         }
 
-        if (isInstagramDirectChat(screen)) return Verdict.ALLOW
-
-        if (settings.instagramFeedReels && screen.showsReelInFeed()) return Verdict.FEED_SHORT_VIDEO
-
+        // Videos inside the feed are handled by FeedCurtainRules.
         return Verdict.ALLOW
-    }
-
-    private fun ScreenSnapshot.showsReelInFeed(): Boolean {
-        // The bottom navigation always contains a Reels tab ("clips_tab"); ignore it.
-        val hasReelView = viewIds.any { it.startsWith("clips_") && !it.contains("tab") }
-        val hasReelDescription = descriptions.any { description ->
-            instagramReelDescriptionPrefixes.any { description.startsWith(it) }
-        }
-        return hasReelView || hasReelDescription
     }
 
     private fun youtubeVerdict(screen: ScreenSnapshot, settings: BlockSettings): Verdict {
