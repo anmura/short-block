@@ -2,6 +2,7 @@ package io.github.anmura.shortblock
 
 import android.content.Context
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** Settings, block counters and diagnostics stored in shared preferences. */
 class Prefs(context: Context) {
@@ -19,6 +20,10 @@ class Prefs(context: Context) {
     var blockYoutubeShorts: Boolean
         get() = prefs.getBoolean(KEY_YOUTUBE_SHORTS, true)
         set(value) = prefs.edit().putBoolean(KEY_YOUTUBE_SHORTS, value).apply()
+
+    var allowReelsFromChats: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_REELS_FROM_CHATS, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALLOW_REELS_FROM_CHATS, value).apply()
 
     var diagnosticsEnabled: Boolean
         get() = prefs.getBoolean(KEY_DIAGNOSTICS, false)
@@ -47,22 +52,35 @@ class Prefs(context: Context) {
         return countToday
     }
 
-    fun saveDiagnostics(screen: ScreenSnapshot) {
+    /** Keeps reports of the last few distinct screens, newest first. */
+    fun saveDiagnostics(screen: ScreenSnapshot, verdict: Verdict) {
+        // Content events repeat for the same screen; record each screen once.
+        val screenHash = (screen.packageName + screen.viewIds.sorted().joinToString(",")).hashCode()
+        if (screenHash == prefs.getInt(KEY_LAST_DIAGNOSTIC_SCREEN, 0)) return
+
         val report = buildString {
-            appendLine("Приложение: ${screen.packageName}")
+            appendLine("${LocalTime.now().withNano(0)} · ${screen.packageName}")
+            appendLine("Решение: $verdict")
+            if (screen.packageName == INSTAGRAM_PACKAGE) {
+                appendLine("Чат Direct: ${ScreenDetector.isInstagramDirectChat(screen)}")
+                appendLine("Автор рилса: ${ScreenDetector.reelSignature(screen) ?: "не найден"}")
+            }
             appendLine("ID элементов:")
             screen.viewIds.sorted().forEach { appendLine("  $it") }
             appendLine("Описания:")
             screen.descriptions.distinct().take(MAX_DIAGNOSTIC_DESCRIPTIONS).forEach { appendLine("  $it") }
         }
-        prefs.edit().putString(diagnosticsKey(screen.packageName), report).apply()
+        val reports = (listOf(report) + diagnosticReports()).take(MAX_DIAGNOSTIC_SCREENS)
+        prefs.edit()
+            .putInt(KEY_LAST_DIAGNOSTIC_SCREEN, screenHash)
+            .putString(KEY_DIAGNOSTIC_REPORTS, reports.joinToString(REPORT_SEPARATOR))
+            .apply()
     }
 
-    fun diagnostics(): String = listOf(INSTAGRAM_PACKAGE, YOUTUBE_PACKAGE)
-        .mapNotNull { prefs.getString(diagnosticsKey(it), null) }
-        .joinToString("\n")
+    fun diagnostics(): String = diagnosticReports().joinToString(REPORT_SEPARATOR)
 
-    private fun diagnosticsKey(packageName: String) = "diagnostics_$packageName"
+    private fun diagnosticReports(): List<String> =
+        prefs.getString(KEY_DIAGNOSTIC_REPORTS, null)?.split(REPORT_SEPARATOR).orEmpty()
 
     private fun today() = LocalDate.now().toString()
 
@@ -70,10 +88,15 @@ class Prefs(context: Context) {
         const val KEY_INSTAGRAM_REELS = "block_instagram_reels"
         const val KEY_INSTAGRAM_FEED_REELS = "block_instagram_feed_reels"
         const val KEY_YOUTUBE_SHORTS = "block_youtube_shorts"
+        const val KEY_ALLOW_REELS_FROM_CHATS = "allow_reels_from_chats"
         const val KEY_DIAGNOSTICS = "diagnostics_enabled"
         const val KEY_COUNT_DATE = "count_date"
         const val KEY_COUNT_TODAY = "count_today"
         const val KEY_COUNT_TOTAL = "count_total"
+        const val KEY_DIAGNOSTIC_REPORTS = "diagnostic_reports"
+        const val KEY_LAST_DIAGNOSTIC_SCREEN = "last_diagnostic_screen"
         const val MAX_DIAGNOSTIC_DESCRIPTIONS = 40
+        const val MAX_DIAGNOSTIC_SCREENS = 5
+        const val REPORT_SEPARATOR = "\n────────\n"
     }
 }

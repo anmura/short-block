@@ -6,16 +6,21 @@ import android.view.accessibility.AccessibilityNodeInfo
 object ScreenReader {
 
     private const val MAX_NODES = 2000
-    private const val MAX_DESCRIPTION_LENGTH = 80
+    private const val MAX_TEXT_LENGTH = 80
 
     fun read(root: AccessibilityNodeInfo): ScreenSnapshot {
         val viewIds = mutableSetOf<String>()
         val descriptions = mutableListOf<String>()
+        val texts = mutableListOf<Pair<String, String>>()
 
         visitVisibleNodes(root) { node ->
-            node.viewIdResourceName?.let { viewIds.add(it.substringAfter(":id/")) }
+            val viewId = node.viewIdResourceName?.substringAfter(":id/")
+            if (viewId != null) {
+                viewIds.add(viewId)
+                node.text?.let { texts.add(viewId to it.toString().take(MAX_TEXT_LENGTH)) }
+            }
             node.contentDescription?.let {
-                descriptions.add(it.toString().take(MAX_DESCRIPTION_LENGTH).lowercase())
+                descriptions.add(it.toString().take(MAX_TEXT_LENGTH).lowercase())
             }
             false
         }
@@ -24,6 +29,7 @@ object ScreenReader {
             packageName = root.packageName?.toString().orEmpty(),
             viewIds = viewIds,
             descriptions = descriptions,
+            texts = texts,
         )
     }
 

@@ -46,6 +46,27 @@ class ScreenDetectorTest {
     }
 
     @Test
+    fun `reel previews inside a direct chat are not scrolled away`() {
+        val chat = instagram("direct_thread_toolbar", "row_thread_composer_edittext", "clips_media_component")
+
+        assertEquals(true, ScreenDetector.isInstagramDirectChat(chat))
+        assertEquals(Verdict.ALLOW, ScreenDetector.verdict(chat, blockEverything))
+    }
+
+    @Test
+    fun `reel signature is the author shown in the reels viewer`() {
+        val reel = ScreenSnapshot(
+            INSTAGRAM_PACKAGE,
+            setOf("clips_viewer_view_pager", "clips_author_username"),
+            emptyList(),
+            texts = listOf("clips_author_username" to "meme.page", "row_comment_username" to "someone"),
+        )
+
+        assertEquals("meme.page", ScreenDetector.reelSignature(reel))
+        assertEquals(null, ScreenDetector.reelSignature(instagram("clips_viewer_view_pager")))
+    }
+
+    @Test
     fun `youtube shorts player is closed`() {
         val shorts = youtube("reel_player_page_container", "reel_recycler")
 

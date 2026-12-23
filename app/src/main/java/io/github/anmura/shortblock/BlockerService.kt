@@ -11,11 +11,13 @@ import android.widget.Toast
 /**
  * Watches Instagram and YouTube screens. Full-screen Reels and Shorts are closed
  * with the Back action and replaced by the shame screen; Reels inside the
- * Instagram feed are scrolled past.
+ * Instagram feed are scrolled past. A Reel opened from a Direct chat may play,
+ * but swiping to the next one closes it.
  */
 class BlockerService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val directReels = DirectReelGate()
     private lateinit var prefs: Prefs
     private lateinit var overlay: ShameOverlay
 
@@ -36,6 +38,10 @@ class BlockerService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val packageName = event.packageName?.toString() ?: return
         if (packageName !in WATCHED_PACKAGES) return
+        if (isSwipeToNextDirectReel(event)) {
+            blockFullscreenVideo(SystemClock.elapsedRealtime())
+            return
+        }
         scheduleInspection()
     }
 
@@ -54,6 +60,15 @@ class BlockerService : AccessibilityService() {
         handler.postDelayed(inspection, INSPECTION_DELAY_MS)
     }
 
+    private fun isSwipeToNextDirectReel(event: AccessibilityEvent): Boolean {
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return false
+        if (event.packageName?.toString() != INSTAGRAM_PACKAGE || overlay.isShowing) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBlockAt < BLOCK_COOLDOWN_MS) return false
+        val viewId = event.source?.viewIdResourceName?.substringAfter(":id/") ?: return false
+        return ScreenDetector.isInstagramReelPager(viewId) && directReels.isSwipeToNextReel(now)
+    }
+
     private fun inspectActiveWindow() {
         if (overlay.isShowing) return
         val root = rootInActiveWindow ?: return
@@ -61,23 +76,35 @@ class BlockerService : AccessibilityService() {
         if (packageName !in WATCHED_PACKAGES) return
 
         val screen = ScreenReader.read(root)
-        if (prefs.diagnosticsEnabled) prefs.saveDiagnostics(screen)
+        val verdict = ScreenDetector.verdict(screen, prefs.blockSettings())
+        if (prefs.diagnosticsEnabled) prefs.saveDiagnostics(screen, verdict)
+        if (packageName == INSTAGRAM_PACKAGE && verdict != Verdict.FULLSCREEN_SHORT_VIDEO) {
+            directReels.onOtherScreen(screen)
+        }
 
         val now = SystemClock.elapsedRealtime()
         if (now - lastBlockAt < BLOCK_COOLDOWN_MS) return
 
-        when (ScreenDetector.verdict(screen, prefs.blockSettings())) {
+        when (verdict) {
             Verdict.ALLOW -> Unit
             Verdict.FULLSCREEN_SHORT_VIDEO -> {
-                lastBlockAt = now
-                performGlobalAction(GLOBAL_ACTION_BACK)
-                overlay.show(prefs.recordBlock())
+                val fromChat = packageName == INSTAGRAM_PACKAGE &&
+                    prefs.allowReelsFromChats &&
+                    directReels.allowsReel(screen, now)
+                if (!fromChat) blockFullscreenVideo(now)
             }
             Verdict.FEED_SHORT_VIDEO -> {
                 lastBlockAt = now
                 skipFeedItem(root)
             }
         }
+    }
+
+    private fun blockFullscreenVideo(now: Long) {
+        lastBlockAt = now
+        directReels.onReelBlocked()
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        overlay.show(prefs.recordBlock())
     }
 
     private fun skipFeedItem(root: AccessibilityNodeInfo) {

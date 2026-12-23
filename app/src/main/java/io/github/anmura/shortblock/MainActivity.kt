@@ -56,7 +56,13 @@ class MainActivity : Activity() {
         toggle("Reels в Instagram", prefs.blockInstagramReels) { prefs.blockInstagramReels = it }
         toggle("Reels в ленте Instagram", prefs.blockInstagramFeedReels) { prefs.blockInstagramFeedReels = it }
         toggle("Shorts в YouTube", prefs.blockYoutubeShorts) { prefs.blockYoutubeShorts = it }
-        paragraph("Stories в Instagram и обычные видео в YouTube не блокируются.")
+        toggle("Пускать рилсы из переписки (без пролистывания)", prefs.allowReelsFromChats) {
+            prefs.allowReelsFromChats = it
+        }
+        paragraph(
+            "Stories в Instagram и обычные видео в YouTube не блокируются. Рилс, присланный в Direct, " +
+                "откроется, но при попытке листать дальше вы вернётесь в чат.",
+        )
 
         renderHonorSetup()
         renderDiagnostics()

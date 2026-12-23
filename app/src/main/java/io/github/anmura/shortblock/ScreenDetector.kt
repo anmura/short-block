@@ -10,6 +10,8 @@ data class ScreenSnapshot(
     val viewIds: Set<String>,
     /** Content descriptions, lower-cased. */
     val descriptions: List<String>,
+    /** Texts of views that have an id, as (short id, text). */
+    val texts: List<Pair<String, String>> = emptyList(),
 )
 
 data class BlockSettings(
@@ -40,7 +42,10 @@ object ScreenDetector {
     // Instagram calls Stories "reel" internally and Reels "clips".
     private val instagramStoryIdPrefixes = listOf("reel_viewer")
     private val instagramFullscreenReelIdPrefixes = listOf("clips_viewer", "root_clips_layout")
+    private val instagramReelPagerIdPrefixes = listOf("clips_viewer")
     private val instagramReelDescriptionPrefixes = listOf("reel by ", "reels by ", "reel от ", "видео reels")
+    private val instagramChatIdPrefixes = listOf("direct_thread", "row_thread", "thread_composer", "direct_composer")
+    private val instagramReelAuthorIdMarkers = listOf("username", "author")
 
     private val youtubeShortsIdPrefixes = listOf(
         "reel_player",
@@ -56,12 +61,32 @@ object ScreenDetector {
         else -> Verdict.ALLOW
     }
 
+    /** A Direct chat with someone; Reels previews there are never scrolled away. */
+    fun isInstagramDirectChat(screen: ScreenSnapshot): Boolean =
+        screen.packageName == INSTAGRAM_PACKAGE && screen.hasIdWithPrefix(instagramChatIdPrefixes)
+
+    /** Identifies the Reel on screen by its author, or null when no author is visible. */
+    fun reelSignature(screen: ScreenSnapshot): String? = screen.texts
+        .filter { (id, text) ->
+            id.startsWith("clips_") && text.isNotBlank() && instagramReelAuthorIdMarkers.any { id.contains(it) }
+        }
+        .map { (_, text) -> text.trim() }
+        .distinct()
+        .sorted()
+        .joinToString("|")
+        .ifEmpty { null }
+
+    /** Whether a view id belongs to the vertical pager of full-screen Reels. */
+    fun isInstagramReelPager(viewId: String): Boolean = instagramReelPagerIdPrefixes.any { viewId.startsWith(it) }
+
     private fun instagramVerdict(screen: ScreenSnapshot, settings: BlockSettings): Verdict {
         if (screen.hasIdWithPrefix(instagramStoryIdPrefixes)) return Verdict.ALLOW
 
         if (settings.instagramReels && screen.hasIdWithPrefix(instagramFullscreenReelIdPrefixes)) {
             return Verdict.FULLSCREEN_SHORT_VIDEO
         }
+
+        if (isInstagramDirectChat(screen)) return Verdict.ALLOW
 
         if (settings.instagramFeedReels && screen.showsReelInFeed()) return Verdict.FEED_SHORT_VIDEO
 
