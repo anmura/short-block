@@ -27,6 +27,13 @@ object FeedReader {
         }
     }
 
+    /** The screen above Instagram's bottom tab bar. */
+    fun feedArea(root: AccessibilityNodeInfo): Box {
+        val screen = boxOf(root)
+        val tabBarTop = visibleNodes(root, "tab_bar").minOfOrNull { boxOf(it).top } ?: return screen
+        return screen.copy(bottom = minOf(screen.bottom, tabBarTop))
+    }
+
     fun videos(root: AccessibilityNodeInfo): List<FeedVideo> =
         visibleNodes(root, "video_container").map { FeedVideo(boxOf(it), authorNear(it)) }
 

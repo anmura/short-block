@@ -13,6 +13,14 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     }
 
     fun overlapsHorizontally(other: Box): Boolean = left < other.right && other.left < right
+
+    fun overlapsVertically(other: Box): Boolean = top < other.bottom && other.top < bottom
+
+    fun shiftedVertically(dy: Int): Box = copy(top = top + dy, bottom = bottom + dy)
+
+    fun intersect(other: Box): Box? =
+        Box(maxOf(left, other.left), maxOf(top, other.top), minOf(right, other.right), minOf(bottom, other.bottom))
+            .takeUnless { it.isEmpty }
 }
 
 /** The header of a feed post: its author and whether Instagram offers to follow them. */

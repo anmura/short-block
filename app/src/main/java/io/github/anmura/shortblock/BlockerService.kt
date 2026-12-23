@@ -136,12 +136,24 @@ class BlockerService : AccessibilityService() {
 
     private fun updateCurtains() {
         if (!prefs.blockInstagramFeedReels || overlay.isShowing) return hideCurtains()
-        val root = rootInActiveWindow
-        if (root?.packageName?.toString() != INSTAGRAM_PACKAGE || !FeedReader.isFeed(root)) return hideCurtains()
+        // The window may be briefly unavailable while Instagram redraws; keep the curtains.
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != INSTAGRAM_PACKAGE) return hideCurtains()
+        val now = SystemClock.uptimeMillis()
+        if (!FeedReader.isFeed(root)) {
+            // Curtains fade out on their own, so a feed that flickers out of one read does not blink.
+            curtains.update(emptyList(), emptyMap(), feedArea = null, now)
+            return sound.release(SoundGuard.Reason.FEED_CURTAIN)
+        }
 
-        feedDecisions = curtainRules.decide(FeedReader.videos(root), FeedReader.headers(root))
+        val area = FeedReader.feedArea(root)
+        val headers = FeedReader.headers(root)
+        feedDecisions = curtainRules.decide(FeedReader.videos(root), headers)
         val covered = feedDecisions.filter { it.covered }.map { it.video.box }
-        curtains.show(covered)
+        val anchorTops = headers
+            .filter { it.author != null && it.box.top > area.top && it.box.bottom < area.bottom }
+            .associate { requireNotNull(it.author) to it.box.top }
+        curtains.update(covered, anchorTops, area, now)
         if (covered.isEmpty()) {
             sound.release(SoundGuard.Reason.FEED_CURTAIN)
         } else {
