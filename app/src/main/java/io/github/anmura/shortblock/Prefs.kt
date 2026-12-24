@@ -25,6 +25,10 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_ALLOW_REELS_FROM_CHATS, true)
         set(value) = prefs.edit().putBoolean(KEY_ALLOW_REELS_FROM_CHATS, value).apply()
 
+    var openFollowingFeed: Boolean
+        get() = prefs.getBoolean(KEY_OPEN_FOLLOWING_FEED, true)
+        set(value) = prefs.edit().putBoolean(KEY_OPEN_FOLLOWING_FEED, value).apply()
+
     var diagnosticsEnabled: Boolean
         get() = prefs.getBoolean(KEY_DIAGNOSTICS, false)
         set(value) = prefs.edit().putBoolean(KEY_DIAGNOSTICS, value).apply()
@@ -92,6 +96,7 @@ class Prefs(context: Context) {
         const val KEY_INSTAGRAM_FEED_REELS = "block_instagram_feed_reels"
         const val KEY_YOUTUBE_SHORTS = "block_youtube_shorts"
         const val KEY_ALLOW_REELS_FROM_CHATS = "allow_reels_from_chats"
+        const val KEY_OPEN_FOLLOWING_FEED = "open_following_feed"
         const val KEY_DIAGNOSTICS = "diagnostics_enabled"
         const val KEY_COUNT_DATE = "count_date"
         const val KEY_COUNT_TODAY = "count_today"

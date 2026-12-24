@@ -6,6 +6,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Watches Instagram and YouTube screens. Full-screen Reels and Shorts are covered
@@ -17,6 +18,8 @@ class BlockerService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val directReels = DirectReelGate()
+    private val followingTab = FollowingTabSwitcher()
+    private var followingTabStatus = "не искали"
     private lateinit var prefs: Prefs
     private lateinit var overlay: ShameOverlay
     private lateinit var curtains: FeedCurtains
@@ -170,7 +173,9 @@ class BlockerService : AccessibilityService() {
         scheduleCurtainUpdate()
         val root = rootInActiveWindow ?: return
         val windowPackage = root.packageName?.toString() ?: return
+        followingTab.onWindowInFront(windowPackage, SystemClock.uptimeMillis())
         if (windowPackage !in WATCHED_PACKAGES) return
+        if (windowPackage == INSTAGRAM_PACKAGE) switchToFollowingFeed(root)
 
         val screen = ScreenReader.read(root)
         val verdict = ScreenDetector.verdict(screen, prefs.blockSettings())
@@ -185,6 +190,22 @@ class BlockerService : AccessibilityService() {
         if (now - lastBlockAt < BLOCK_COOLDOWN_MS) return
         val fromChat = isInstagram && prefs.allowReelsFromChats && directReels.allowsReel(screen, now)
         if (!fromChat) blockFullscreenVideo(now)
+    }
+
+    private fun switchToFollowingFeed(root: AccessibilityNodeInfo) {
+        if (!prefs.openFollowingFeed || !followingTab.shouldSwitch(SystemClock.uptimeMillis())) return
+        if (!FeedReader.isFeed(root)) return
+        val tab = FeedReader.followingTab(root) ?: run {
+            followingTabStatus = "не найдена"
+            return
+        }
+        val target = FeedReader.clickableSelfOrParent(tab)
+        followingTabStatus = when {
+            tab.isSelected || target?.isSelected == true -> "уже выбрана"
+            target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true -> "нажата"
+            else -> "найдена, но не нажимается"
+        }
+        followingTab.onDone()
     }
 
     private fun blockFullscreenVideo(now: Long) {
@@ -245,7 +266,7 @@ class BlockerService : AccessibilityService() {
                 "Follow: ${header.offersFollow}, лайк друга: ${header.likedByFriend}"
         }
         val labels = feedLabels.map { "  «лайкнул/прокомментировал» y=${it.top}..${it.bottom}" }
-        return videos + headers + labels
+        return videos + headers + labels + "  вкладка Following: $followingTabStatus"
     }
 
     private fun hideCurtains() {

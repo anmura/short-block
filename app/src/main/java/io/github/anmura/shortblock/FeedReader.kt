@@ -14,6 +14,9 @@ object FeedReader {
     // A single video post and a video inside a carousel.
     private val videoIds = listOf("video_container", "carousel_video_media_group")
 
+    // Labels of the home feed tab with posts from followed accounts only.
+    private val followingTabLabels = setOf("following", "подписки")
+
     // "kskelv liked this reel": Instagram's reason to show a post from an account the user does not follow.
     private val friendActivityPhrases = listOf("liked this", "commented on this")
 
@@ -34,6 +37,31 @@ object FeedReader {
             )
         }
         return FeedCurtainRules.markFriendActivity(headers, friendActivityLabels(root))
+    }
+
+    /** The "Following" tab at the top of the home feed, if it is on screen. */
+    fun followingTab(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val screen = boxOf(root)
+        val topQuarter = screen.top + screen.height / 4
+        return followingTabLabels
+            .flatMap { root.findAccessibilityNodeInfosByText(it) }
+            .filter { it.isVisibleToUser && boxOf(it).top < topQuarter }
+            .firstOrNull { node ->
+                // Exact label only: "Following" also appears as a button state on profiles and posts.
+                val label = (node.text ?: node.contentDescription)?.toString()?.trim()?.lowercase()
+                label in followingTabLabels
+            }
+    }
+
+    /** The node itself or the nearest parent that reacts to taps. */
+    fun clickableSelfOrParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var current: AccessibilityNodeInfo? = node
+        repeat(MAX_DESCRIPTION_ANCESTORS + 1) {
+            val candidate = current ?: return null
+            if (candidate.isClickable) return candidate
+            current = candidate.parent
+        }
+        return null
     }
 
     /** Lines like "kskelv liked this reel" above posts; matched in text and descriptions. */
