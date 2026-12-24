@@ -20,6 +20,7 @@ class BlockerService : AccessibilityService() {
     private val directReels = DirectReelGate()
     private val followingTab = FollowingTabSwitcher()
     private var followingTabStatus = "не искали"
+    private var topBarLines = emptyList<String>()
     private lateinit var prefs: Prefs
     private lateinit var overlay: ShameOverlay
     private lateinit var curtains: FeedCurtains
@@ -197,8 +198,10 @@ class BlockerService : AccessibilityService() {
         if (!FeedReader.isFeed(root)) return
         val tab = FeedReader.followingTab(root) ?: run {
             followingTabStatus = "не найдена"
+            if (prefs.diagnosticsEnabled) topBarLines = FeedReader.topBarLines(root)
             return
         }
+        topBarLines = emptyList()
         val target = FeedReader.clickableSelfOrParent(tab)
         followingTabStatus = when {
             tab.isSelected || target?.isSelected == true -> "уже выбрана"
@@ -259,14 +262,15 @@ class BlockerService : AccessibilityService() {
             val name = decision.author ?: decision.video.key ?: "без описания"
             val box = decision.video.box
             val cover = decision.cover
-            "  видео y=${box.top}..${box.bottom}, медиа y=${cover.top}..${cover.bottom}: $name → $action (${decision.reason})"
+            "  видео y=${box.top}..${box.bottom}, шторка y=${cover.top}..${cover.bottom}: $name → $action (${decision.reason})"
         }
         val headers = feedHeaders.map { header ->
             "  шапка y=${header.box.top}..${header.box.bottom}: ${header.author ?: "?"}, " +
                 "Follow: ${header.offersFollow}, лайк друга: ${header.likedByFriend}"
         }
         val labels = feedLabels.map { "  «лайкнул/прокомментировал» y=${it.top}..${it.bottom}" }
-        return videos + headers + labels + "  вкладка Following: $followingTabStatus"
+        val topBar = if (topBarLines.isEmpty()) emptyList() else listOf("  верх экрана при поиске вкладки:") + topBarLines.map { "    $it" }
+        return videos + headers + labels + "  вкладка Following: $followingTabStatus" + topBar
     }
 
     private fun hideCurtains() {

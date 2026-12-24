@@ -117,13 +117,13 @@ class FeedCurtainRulesTest {
     }
 
     @Test
-    fun `header inside the video container decides and stays visible`() {
+    fun `header inside the video container decides and is covered too`() {
         // Positions from a diagnostics report: Instagram puts the header inside video_container.
         val post = FeedVideo(Box(0, 1285, 1080, 2728))
         val decisions = rules.decide(listOf(post), listOf(header(1285, "thoughts.head", offersFollow = true)))
 
         assertEquals(true, decisions.single().covered)
-        assertEquals(Box(0, 1435, 1080, 2728), decisions.single().cover)
+        assertEquals(Box(0, 1285, 1080, 2728), decisions.single().cover)
     }
 
     @Test
@@ -134,7 +134,19 @@ class FeedCurtainRulesTest {
         val decision = rules.decide(listOf(post), listOf(clippedHeader)).single()
 
         assertEquals(true, decision.covered)
-        assertEquals(317, decision.cover.top)
+        assertEquals(135, decision.cover.top)
+    }
+
+    @Test
+    fun `cover starts at a header above the video`() {
+        val decision = rules.decide(listOf(video(450)), listOf(header(300, "noofy.dog", offersFollow = true))).single()
+
+        assertEquals(300, decision.cover.top)
+    }
+
+    @Test
+    fun `cover of a video without a header starts at the video`() {
+        assertEquals(450, rules.decide(listOf(video(450)), emptyList()).single().cover.top)
     }
 
     @Test
@@ -146,17 +158,17 @@ class FeedCurtainRulesTest {
             buttonRows = listOf(buttons(2200)),
         ).single()
 
-        assertEquals(Box(0, 450, 1080, 2200), decision.cover)
+        assertEquals(Box(0, 300, 1080, 2200), decision.cover)
     }
 
     @Test
-    fun `cover keeps below the header while the feed scrolls`() {
+    fun `cover keeps the header while the feed scrolls`() {
         val decided = rules.decide(listOf(FeedVideo(Box(0, 1285, 1080, 2728))), listOf(header(1285, "thoughts.head", offersFollow = true)))
 
         // The box is clipped at the bottom of the screen, so only its top edge moves.
         val moved = rules.follow(listOf(Box(0, 1185, 1080, 2728)), decided, maxShiftPx = 400)
 
-        assertEquals(Box(0, 1335, 1080, 2728), moved?.single()?.cover)
+        assertEquals(Box(0, 1185, 1080, 2728), moved?.single()?.cover)
     }
 
     @Test

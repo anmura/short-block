@@ -71,28 +71,32 @@ data class FeedVideo(val box: Box, val key: String? = null) {
 }
 
 /**
- * @param mediaTop where the media starts: Instagram puts the post header inside the
- *   video container, and the header stays visible. In screen pixels, may lie off screen.
- * @param mediaBottom where the like/comment row below the media starts.
+ * @param coverTop where the curtain starts: the top of the post header, so the author,
+ *   "Suggested for you" and the Follow button are hidden too. The header may sit inside
+ *   the video container or just above it. In screen pixels, may lie off screen.
+ * @param coverBottom where the like/comment row below the media starts.
  */
 data class FeedVideoDecision(
     val video: FeedVideo,
     val author: String?,
     val covered: Boolean,
     val reason: String,
-    val mediaTop: Int = NO_LIMIT_ABOVE,
-    val mediaBottom: Int = NO_LIMIT_BELOW,
+    val coverTop: Int = NO_LIMIT_ABOVE,
+    val coverBottom: Int = NO_LIMIT_BELOW,
 ) {
-    /** The part of the video container to cover. */
+    /** The part of the post to cover: from its header down to its like/comment row. */
     val cover: Box
-        get() = video.box.copy(top = maxOf(video.box.top, mediaTop), bottom = minOf(video.box.bottom, mediaBottom))
+        get() = video.box.copy(
+            top = if (coverTop == NO_LIMIT_ABOVE) video.box.top else coverTop,
+            bottom = minOf(video.box.bottom, coverBottom),
+        )
 
     fun movedTo(box: Box): FeedVideoDecision {
         val dy = box.movementFrom(video.box)
         return copy(
             video = video.copy(box = box),
-            mediaTop = if (mediaTop == NO_LIMIT_ABOVE) mediaTop else mediaTop + dy,
-            mediaBottom = if (mediaBottom == NO_LIMIT_BELOW) mediaBottom else mediaBottom + dy,
+            coverTop = if (coverTop == NO_LIMIT_ABOVE) coverTop else coverTop + dy,
+            coverBottom = if (coverBottom == NO_LIMIT_BELOW) coverBottom else coverBottom + dy,
         )
     }
 
@@ -132,12 +136,12 @@ class FeedCurtainRules(private val tolerancePx: Int) {
         }
         video.key?.let { coveredByKey[it] = decision.covered }
 
-        val mediaTop = headerInside?.box?.bottom ?: decision.mediaTop
-        val mediaBottom = buttonRows
-            .filter { it.overlapsHorizontally(video.box) && it.top > maxOf(video.box.top, mediaTop) && it.top < video.box.bottom }
+        val coverTop = header?.box?.top ?: decision.coverTop
+        val coverBottom = buttonRows
+            .filter { it.overlapsHorizontally(video.box) && it.top > maxOf(video.box.top, coverTop) && it.top < video.box.bottom }
             .minOfOrNull { it.top }
-            ?: decision.mediaBottom
-        decision.copy(mediaTop = mediaTop, mediaBottom = mediaBottom)
+            ?: decision.coverBottom
+        decision.copy(coverTop = coverTop, coverBottom = coverBottom)
     }
 
     private fun decideByHeader(video: FeedVideo, header: FeedPostHeader): FeedVideoDecision =

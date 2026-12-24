@@ -9,6 +9,8 @@ object FeedReader {
     private const val ID_PREFIX = "$INSTAGRAM_PACKAGE:id/"
     private const val MAX_DESCRIPTION_ANCESTORS = 4
     private const val MAX_DESCRIPTION_DESCENDANTS = 40
+    private const val MAX_TOP_BAR_NODES = 600
+    private const val MAX_TOP_BAR_LINES = 25
     private val mediaDescription = Regex("""\b(reel|video|clip|photo)( \d+ of \d+)? by """, RegexOption.IGNORE_CASE)
 
     // A single video post and a video inside a carousel.
@@ -41,17 +43,59 @@ object FeedReader {
 
     /** The "Following" tab at the top of the home feed, if it is on screen. */
     fun followingTab(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        val screen = boxOf(root)
-        val topQuarter = screen.top + screen.height / 4
+        val topLimit = topBarLimit(root)
         return followingTabLabels
             .flatMap { root.findAccessibilityNodeInfosByText(it) }
-            .filter { it.isVisibleToUser && boxOf(it).top < topQuarter }
-            .firstOrNull { node ->
-                // Exact label only: "Following" also appears as a button state on profiles and posts.
-                val label = (node.text ?: node.contentDescription)?.toString()?.trim()?.lowercase()
-                label in followingTabLabels
-            }
+            .filter { it.isVisibleToUser && boxOf(it).top < topLimit }
+            .firstOrNull { node -> isFollowingTabLabel(labelOf(node)) }
     }
+
+    /**
+     * "Following" also appears as a button state on profiles and posts, so only a label
+     * that is the tab name itself counts, optionally followed by tab details:
+     * "Following", "Following, tab 2 of 2".
+     */
+    fun isFollowingTabLabel(label: String?): Boolean {
+        val text = label?.trim()?.lowercase() ?: return false
+        return followingTabLabels.any { name -> text == name || text.startsWith("$name,") || text.startsWith("$name ") && "tab" in text }
+    }
+
+    /** Every labelled or tappable view at the top of the screen, for the diagnostics report. */
+    fun topBarLines(root: AccessibilityNodeInfo): List<String> {
+        val topLimit = topBarLimit(root)
+        val lines = mutableListOf<String>()
+        val queue = ArrayDeque(listOf(root))
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_TOP_BAR_NODES && lines.size < MAX_TOP_BAR_LINES) {
+            val node = queue.removeFirst()
+            visited++
+            if (!node.isVisibleToUser) continue
+            for (index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+            val box = boxOf(node)
+            if (box.top >= topLimit || box.isEmpty) continue
+            val text = node.text?.toString()?.trim()?.take(40)
+            val description = node.contentDescription?.toString()?.trim()?.take(40)
+            if (text.isNullOrEmpty() && description.isNullOrEmpty() && !node.isClickable) continue
+            val parts = listOfNotNull(
+                "y=${box.top}..${box.bottom} x=${box.left}..${box.right}",
+                node.viewIdResourceName?.substringAfter(":id/"),
+                node.className?.toString()?.substringAfterLast('.'),
+                text?.takeIf { it.isNotEmpty() }?.let { "текст «$it»" },
+                description?.takeIf { it.isNotEmpty() }?.let { "описание «$it»" },
+                "нажимается".takeIf { node.isClickable },
+                "выбрано".takeIf { node.isSelected },
+            )
+            lines += parts.joinToString(", ")
+        }
+        return lines
+    }
+
+    private fun topBarLimit(root: AccessibilityNodeInfo): Int {
+        val screen = boxOf(root)
+        return screen.top + screen.height / 4
+    }
+
+    private fun labelOf(node: AccessibilityNodeInfo): String? = (node.text ?: node.contentDescription)?.toString()
 
     /** The node itself or the nearest parent that reacts to taps. */
     fun clickableSelfOrParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
