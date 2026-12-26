@@ -55,7 +55,7 @@ class MainActivity : Activity() {
 
         heading("Что блокировать")
         toggle("Reels в Instagram", prefs.blockInstagramReels) { prefs.blockInstagramReels = it }
-        toggle("Шторка на видео в ленте от тех, на кого нет подписки", prefs.blockInstagramFeedReels) { prefs.blockInstagramFeedReels = it }
+        toggle("Шторка на посты в ленте от тех, на кого нет подписки", prefs.blockInstagramFeedReels) { prefs.blockInstagramFeedReels = it }
         toggle("Открывать ленту подписок (Following) при входе в Instagram", prefs.openFollowingFeed) {
             prefs.openFollowingFeed = it
         }

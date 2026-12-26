@@ -208,15 +208,19 @@ class FeedCurtainRules(private val tolerancePx: Int) {
         /**
          * Marks headers of posts that Instagram shows because a friend liked or commented
          * on them. The line sits right above the header of its post; a line further down
-         * belongs to the post whose header is above it.
+         * belongs to the post whose header is above it, unless it is at the bottom edge of
+         * the feed, where the next post's header has not appeared yet.
          */
-        fun markFriendActivity(headers: List<FeedPostHeader>, labels: List<Box>): List<FeedPostHeader> {
+        fun markFriendActivity(headers: List<FeedPostHeader>, labels: List<Box>, feedBottom: Int = Int.MAX_VALUE): List<FeedPostHeader> {
             val marked = mutableSetOf<FeedPostHeader>()
             for (label in labels) {
                 val below = headers
                     .filter { it.box.top >= label.top && it.box.top - label.bottom <= it.box.height }
                     .minByOrNull { it.box.top }
-                val owner = below ?: headers.filter { it.box.top < label.top }.maxByOrNull { it.box.top }
+                // A line at the bottom edge belongs to the next post, whose header is still off screen.
+                val headerHeight = headers.maxOfOrNull { it.box.height } ?: 0
+                val atBottomEdge = feedBottom - label.bottom <= headerHeight
+                val owner = below ?: headers.filter { it.box.top < label.top && !atBottomEdge }.maxByOrNull { it.box.top }
                 owner?.let(marked::add)
             }
             return headers.map { if (it in marked) it.copy(likedByFriend = true) else it }

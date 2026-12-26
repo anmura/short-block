@@ -202,4 +202,33 @@ class FeedCurtainRulesTest {
 
         assertEquals(true, headers.single().likedByFriend)
     }
+
+    @Test
+    fun `friend activity line at the bottom edge belongs to the next post`() {
+        // From a diagnostics report: "karumets liked this reel" at the bottom of the screen.
+        val headers = FeedCurtainRules.markFriendActivity(
+            listOf(header(1309, "ss_petrogradskaya", offersFollow = false)),
+            labels = listOf(Box(40, 2692, 900, 2728)),
+            feedBottom = 2728,
+        )
+
+        assertEquals(false, headers.single().likedByFriend)
+    }
+
+    @Test
+    fun `photo post under a follow header is covered from the header`() {
+        // From a diagnostics report: a suggested carousel of photos, header above media_group.
+        val photos = FeedVideo(Box(0, 1491, 1264, 2600), key = "photo 1 of 6 by скалодром северная стена")
+        val decision = rules.decide(listOf(photos), listOf(header(1309, "ss_petrogradskaya", offersFollow = true))).single()
+
+        assertEquals(true, decision.covered)
+        assertEquals(1309, decision.cover.top)
+    }
+
+    @Test
+    fun `sponsored photo is covered without a header`() {
+        val ad = FeedVideo(Box(0, 135, 1264, 704), key = "Sponsored Photo by Candlelight Concerts")
+
+        assertEquals(true, rules.decide(listOf(ad), emptyList()).single().covered)
+    }
 }

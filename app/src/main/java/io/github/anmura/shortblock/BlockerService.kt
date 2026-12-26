@@ -197,8 +197,13 @@ class BlockerService : AccessibilityService() {
         if (!prefs.openFollowingFeed || !followingTab.shouldSwitch(SystemClock.uptimeMillis())) return
         if (!FeedReader.isFeed(root)) return
         val tab = FeedReader.followingTab(root) ?: run {
-            followingTabStatus = "не найдена"
             if (prefs.diagnosticsEnabled) topBarLines = FeedReader.topBarLines(root)
+            val home = FeedReader.homeTab(root)?.let(FeedReader::clickableSelfOrParent)
+            followingTabStatus = if (home != null && followingTab.takeScrollToTop() && home.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                "не видна, лента прокручена наверх"
+            } else {
+                "не найдена"
+            }
             return
         }
         topBarLines = emptyList()

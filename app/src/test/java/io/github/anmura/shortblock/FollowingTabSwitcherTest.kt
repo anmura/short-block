@@ -43,4 +43,15 @@ class FollowingTabSwitcherTest {
 
         assertEquals(false, switcher.shouldSwitch(now = 3100))
     }
+
+    @Test
+    fun `feed is scrolled to the top once per visit`() {
+        switcher.onWindowInFront(INSTAGRAM_PACKAGE, now = 1000)
+        assertEquals(true, switcher.takeScrollToTop())
+        assertEquals(false, switcher.takeScrollToTop())
+
+        switcher.onWindowInFront("com.android.launcher", now = 2000)
+        switcher.onWindowInFront(INSTAGRAM_PACKAGE, now = 5000)
+        assertEquals(true, switcher.takeScrollToTop())
+    }
 }

@@ -13,8 +13,9 @@ object FeedReader {
     private const val MAX_TOP_BAR_LINES = 25
     private val mediaDescription = Regex("""\b(reel|video|clip|photo)( \d+ of \d+)? by """, RegexOption.IGNORE_CASE)
 
-    // A single video post and a video inside a carousel.
-    private val videoIds = listOf("video_container", "carousel_video_media_group")
+    // Media of a post: a video, a photo, and videos and photos inside a carousel.
+    // Nested ones are merged into the outermost by FeedCurtainRules.
+    private val mediaIds = listOf("video_container", "media_group", "carousel_video_media_group", "carousel_image_media_group")
 
     // Labels of the home feed tab with posts from followed accounts only.
     private val followingTabLabels = setOf("following", "подписки")
@@ -38,7 +39,7 @@ object FeedReader {
                 offersFollow = followButtons.any(box::containsCenterOf),
             )
         }
-        return FeedCurtainRules.markFriendActivity(headers, friendActivityLabels(root))
+        return FeedCurtainRules.markFriendActivity(headers, friendActivityLabels(root), feedArea(root).bottom)
     }
 
     /** The "Following" tab at the top of the home feed, if it is on screen. */
@@ -97,6 +98,9 @@ object FeedReader {
 
     private fun labelOf(node: AccessibilityNodeInfo): String? = (node.text ?: node.contentDescription)?.toString()
 
+    /** Instagram's Home button in the bottom tab bar; tapping it on the feed scrolls to the top. */
+    fun homeTab(root: AccessibilityNodeInfo): AccessibilityNodeInfo? = visibleNodes(root, "feed_tab").firstOrNull()
+
     /** The node itself or the nearest parent that reacts to taps. */
     fun clickableSelfOrParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var current: AccessibilityNodeInfo? = node
@@ -132,10 +136,10 @@ object FeedReader {
     fun isDimmed(root: AccessibilityNodeInfo): Boolean = visibleNodes(root, "background_dimmer").isNotEmpty()
 
     fun videos(root: AccessibilityNodeInfo): List<FeedVideo> =
-        videoIds.flatMap { visibleNodes(root, it) }.map { FeedVideo(boxOf(it), mediaDescriptionNear(it)) }
+        mediaIds.flatMap { visibleNodes(root, it) }.map { FeedVideo(boxOf(it), mediaDescriptionNear(it)) }
 
     /** Only the positions of videos: one cheap query, made on every frame while the feed moves. */
-    fun videoBoxes(root: AccessibilityNodeInfo): List<Box> = videoIds.flatMap { visibleNodes(root, it) }.map(::boxOf)
+    fun videoBoxes(root: AccessibilityNodeInfo): List<Box> = mediaIds.flatMap { visibleNodes(root, it) }.map(::boxOf)
 
     fun buttonRows(root: AccessibilityNodeInfo): List<Box> = visibleNodes(root, "row_feed_view_group_buttons").map(::boxOf)
 
